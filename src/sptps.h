@@ -36,6 +36,22 @@
 // Overhead for datagrams
 #define SPTPS_DATAGRAM_OVERHEAD 21
 
+/* Keep each key well inside the 32-bit nonce space, including records used
+   to negotiate its replacement. Wire sequence numbers remain continuous. */
+#define SPTPS_REKEY_RECORDS UINT32_C(1073741824)
+#define SPTPS_KEY_RECORDS_LIMIT UINT32_C(2147483648)
+/* Keep the replay bitmap narrower than the half-range used for serial order. */
+#define SPTPS_MAX_REPLAY_WINDOW (SPTPS_KEY_RECORDS_LIMIT / 8 - 1)
+
+typedef enum sptps_receive_error_t {
+	SPTPS_RECEIVE_NONE = 0,
+	SPTPS_RECEIVE_UNAUTHENTICATED,
+	SPTPS_RECEIVE_REPLAY,
+	SPTPS_RECEIVE_AUTHENTICATED_FUTURE, /* Reserved; authenticated gaps now advance the window. */
+	SPTPS_RECEIVE_KEY_EXHAUSTED,
+	SPTPS_RECEIVE_OTHER,
+} sptps_receive_error_t;
+
 typedef bool (*send_data_t)(void *handle, uint8_t type, const void *data, size_t len);
 typedef bool (*receive_record_t)(void *handle, uint8_t type, const void *data, uint16_t len);
 
@@ -80,6 +96,10 @@ typedef struct sptps {
 	chacha_poly1305_ctx_t *incipher;
 	uint32_t inseqno;
 	uint32_t received;
+	uint32_t inkeyseqno;
+	uint32_t inrecords;
+	sptps_receive_error_t receive_error;
+	uint32_t replayhead; /* bitmap position of the next expected sequence */
 	unsigned int replaywin;
 	unsigned int farfuture;
 	uint8_t *late;
@@ -87,6 +107,7 @@ typedef struct sptps {
 	bool outstate;
 	chacha_poly1305_ctx_t *outcipher;
 	uint32_t outseqno;
+	uint32_t outrecords;
 
 	ecdsa_t *mykey;
 	ecdsa_t *hiskey;
@@ -110,6 +131,8 @@ extern void (*sptps_log)(sptps_t *s, int s_errno, const char *format, va_list ap
 extern bool sptps_start(sptps_t *s, void *handle, bool initiator, bool datagram, ecdsa_t *mykey, ecdsa_t *hiskey, const void *label, size_t labellen, send_data_t send_data, receive_record_t receive_record);
 extern bool sptps_stop(sptps_t *s);
 extern bool sptps_send_record(sptps_t *s, uint8_t type, const void *data, uint16_t len);
+/* A failed receive sets receive_error; successful/partial input clears it.
+   Only authenticated future records or key exhaustion justify key recovery. */
 extern size_t sptps_receive_data(sptps_t *s, const void *data, size_t len);
 extern bool sptps_force_kex(sptps_t *s);
 extern bool sptps_verify_datagram(sptps_t *s, const void *data, size_t len);

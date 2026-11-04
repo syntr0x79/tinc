@@ -36,6 +36,9 @@ typedef struct devops_t {
 	bool (*write)(struct vpn_packet_t *);
 	void (*enable)(void);   /* optional */
 	void (*disable)(void);  /* optional */
+	/* Optional drain operation. It must never block; an empty device returns
+	   false with errno=EAGAIN/EWOULDBLOCK without logging an error. */
+	bool (*read_nonblocking)(struct vpn_packet_t *);
 } devops_t;
 
 extern const devops_t os_devops;

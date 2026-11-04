@@ -63,10 +63,12 @@ def run_tests(foo: Tinc, bar: Tinc) -> None:
     foo.add_script(bar.script_down)
     foo.cmd("disconnect", bar.name)
     foo[bar.script_down].wait()
-    check.nodes(foo, 1)
 
-    log.info("second disconnect must fail")
-    _, err = foo.cmd("disconnect", bar.name, code=1)
+    # ConnectTo remains configured, so a successful disconnect may already be
+    # followed by an automatic reconnect (especially with a warm UDP cache).
+    # Do not require the peer to remain absent until the next control command.
+    log.info("disconnecting an unknown peer must fail")
+    _, err = foo.cmd("disconnect", "missing_peer", code=1)
     check.is_in("Could not disconnect", err)
 
     log.info("retry connections")

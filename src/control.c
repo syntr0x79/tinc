@@ -31,6 +31,9 @@
 #include "xalloc.h"
 #include "random.h"
 #include "pidfile.h"
+#ifdef HAVE_SENDMMSG
+#include "linux/udp_queue.h"
+#endif
 
 char controlcookie[65];
 
@@ -87,6 +90,9 @@ bool control_h(connection_t *c, const char *request) {
 
 		if(new_level >= 0) {
 			debug_level = new_level;
+#ifdef HAVE_SENDMMSG
+			udp_queue_log_stats();
+#endif
 		}
 
 		return true;

@@ -26,14 +26,14 @@
 #include "../net.h"
 
 static bool running = false;
-static int epollset = 0;
+static int epollset = -1;
 
 /* NOTE: 1024 limit is only used on ancient (pre 2.6.27) kernels.
    Decent kernels will ignore this value making it unlimited.
    epoll_create1 might be better, but these kernels would not be supported
    in that case. */
 static inline void event_init(void) {
-	if(!epollset) {
+	if(epollset == -1) {
 		epollset = epoll_create(1024);
 
 		if(epollset == -1) {
@@ -44,9 +44,9 @@ static inline void event_init(void) {
 }
 
 static void event_deinit(void) {
-	if(epollset) {
+	if(epollset != -1) {
 		close(epollset);
-		epollset = 0;
+		epollset = -1;
 	}
 }
 
@@ -70,13 +70,12 @@ void io_set(io_t *io, int flags) {
 		return;
 	}
 
+	const int old_flags = io->flags;
 	io->flags = flags;
 
 	if(io->fd == -1) {
 		return;
 	}
-
-	epoll_ctl(epollset, EPOLL_CTL_DEL, io->fd, NULL);
 
 	struct epoll_event ev = {
 		.events = 0,
@@ -90,11 +89,24 @@ void io_set(io_t *io, int flags) {
 	if(flags & IO_WRITE) {
 		ev.events |= EPOLLOUT;
 	} else if(ev.events == 0) {
+		epoll_ctl(epollset, EPOLL_CTL_DEL, io->fd, NULL);
 		io_tree.generation++;
 		return;
 	}
 
-	if(epoll_ctl(epollset, EPOLL_CTL_ADD, io->fd, &ev) < 0) {
+	/* Mask changes retain the registration and need one MOD instead of a
+	   DEL/ADD pair. Recover if a descriptor was closed/replaced or another
+	   watcher already registered it, matching the former replacement behavior. */
+	int operation = (old_flags & (IO_READ | IO_WRITE)) ? EPOLL_CTL_MOD : EPOLL_CTL_ADD;
+	int status = epoll_ctl(epollset, operation, io->fd, &ev);
+
+	if(status < 0 && operation == EPOLL_CTL_MOD && errno == ENOENT) {
+		status = epoll_ctl(epollset, EPOLL_CTL_ADD, io->fd, &ev);
+	} else if(status < 0 && operation == EPOLL_CTL_ADD && errno == EEXIST) {
+		status = epoll_ctl(epollset, EPOLL_CTL_MOD, io->fd, &ev);
+	}
+
+	if(status < 0) {
 		logger(DEBUG_ALWAYS, LOG_EMERG, "epoll_ctl failed: %s", strerror(errno));
 		abort();
 	}

@@ -247,56 +247,6 @@ jobs:
           path: /tmp/logs/tests.*.tar.gz
         if: always()
 
-      - name: Build package
-        run: .ci/package/build.sh
-        if: github.ref == 'refs/heads/1.1' || startsWith(github.ref, 'refs/tags/release-')
-        continue-on-error: true
-
-      - name: Upload package
-        uses: actions/upload-artifact@v6
-        with:
-          name: pkg-${{ env.ARTIFACT }}
-          path: |
-            *.deb
-            ~/rpmbuild/RPMS/*/*.rpm
-        continue-on-error: true
-
-  pkg-publish:
-    if: always() && (github.ref == 'refs/heads/1.1' || startsWith(github.ref, 'refs/tags/release-'))
-    runs-on: ubuntu-24.04
-    continue-on-error: true
-    needs:
-      - linux
-      - mingw
-
-    steps:
-      - name: Create artifact directory
-        run: mkdir -p /tmp/artifacts
-
-      - name: Download packages
-        uses: actions/download-artifact@v8
-        with:
-          path: /tmp/artifacts
-
-      - name: Publish packages (dev)
-        uses: marvinpinto/action-automatic-releases@latest
-        with:
-          repo_token: ${{ secrets.GITHUB_TOKEN }}
-          automatic_release_tag: latest
-          title: Development release
-          prerelease: true
-          files: /tmp/artifacts/**/*.(deb|rpm|exe)
-        if: startsWith(github.ref, 'refs/heads/')
-
-      - name: Publish packages (release)
-        uses: softprops/action-gh-release@v1
-        with:
-          files: |
-            /tmp/artifacts/**/*.deb
-            /tmp/artifacts/**/*.rpm
-            /tmp/artifacts/**/*.exe
-        if: startsWith(github.ref, 'refs/tags/')
-
   macos:
     runs-on: macos-latest
     timeout-minutes: 20
@@ -359,19 +309,6 @@ jobs:
       - name: Run tests with default settings
         shell: msys2 {0}
         run: .ci/test/run.sh default
-
-      - name: Create installer
-        shell: msys2 {0}
-        run: .ci/package/build.sh
-        if: github.ref == 'refs/heads/1.1' || startsWith(github.ref, 'refs/tags/release-')
-        continue-on-error: true
-
-      - name: Upload package
-        uses: actions/upload-artifact@v6
-        with:
-          name: pkg-windows
-          path: .ci/package/win/tinc-*.exe
-        continue-on-error: true
 
       - name: Run tests without legacy protocol
         shell: msys2 {0}

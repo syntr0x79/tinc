@@ -1,3 +1,35 @@
+option('udp_batch_size',
+       type: 'integer', value: 32, min: 1, max: 64,
+       description: 'Linux SPTPS UDP transmit batch size (1 disables batching)')
+
+option('udp_offload',
+       type: 'boolean', value: true,
+       description: 'use Linux UDP segmentation and receive aggregation when supported')
+
+option('subnet_cache_size',
+       type: 'integer', value: 4096, min: 256, max: 1048576,
+       description: 'entries in each subnet lookup cache (power of two; tune for destination count and topology churn)')
+
+option('socket_guard',
+       type: 'boolean', value: false,
+       description: 'require application approval / physical interface binding for client sockets')
+
+option('client_hooks',
+       type: 'boolean', value: true,
+       description: 'allow tinc-up/down and other script hooks (disable for supervised clients)')
+
+option('wintun',
+       type: 'boolean', value: false,
+       description: 'use the IPv4 Wintun client backend on Windows instead of TAP')
+
+option('poly1305_64',
+       type: 'boolean', value: true,
+       description: 'use 64-bit Poly1305 arithmetic when the compiler supports 128-bit integers')
+
+option('chacha_simd',
+       type: 'boolean', value: true,
+       description: 'process four ChaCha20 blocks together on supported 64-bit targets')
+
 option('runstatedir',
        type: 'string',
        value: '',

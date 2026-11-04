@@ -53,9 +53,16 @@ void send_key_changed(void) {
 
 	if(experimental) {
 		for splay_each(node_t, n, &node_tree) {
-			if(n->status.reachable && n->status.validkey && n->status.sptps) {
+			if(n->status.reachable && n->status.validkey && n->status.sptps && n->sptps.state == SPTPS_SECONDARY_KEX) {
 				sptps_force_kex(&n->sptps);
 			}
+		}
+	}
+
+	/* Metadata connections have independent SPTPS keys and nonce budgets. */
+	for list_each(connection_t, c, &connection_list) {
+		if(c->sptps.outstate && c->sptps.state == SPTPS_SECONDARY_KEX) {
+			sptps_force_kex(&c->sptps);
 		}
 	}
 }
@@ -170,10 +177,8 @@ static bool req_key_ext_h(connection_t *c, const char *request, node_t *from, no
 		} else {
 			/* The packet is for us */
 			if(!sptps_receive_data(&from->sptps, buf, len)) {
-				/* Uh-oh. It might be that the tunnel is stuck in some corrupted state,
-				   so let's restart SPTPS in case that helps. But don't do that too often
-				   to prevent storms. */
-				if(from->last_req_key < now.tv_sec - 10) {
+				if(from->sptps.receive_error == SPTPS_RECEIVE_KEY_EXHAUSTED &&
+				                from->last_req_key < now.tv_sec - 10) {
 					logger(DEBUG_PROTOCOL, LOG_ERR, "Failed to decode TCP packet from %s (%s), restarting SPTPS", from->name, from->hostname);
 					send_req_key(from);
 				}
@@ -251,6 +256,17 @@ static bool req_key_ext_h(connection_t *c, const char *request, node_t *from, no
 
 		if(!len) {
 			logger(DEBUG_ALWAYS, LOG_ERR, "Got bad %s from %s (%s): %s", "REQ_SPTPS_START", from->name, from->hostname, "invalid SPTPS data");
+			return true;
+		}
+
+		/* Crossed initial requests precede any replies on the ordered meta
+		   connection. Keep one initiator instead of replacing both sessions
+		   with responders. Later handshakes and peer recovery must still be
+		   allowed to replace a session that has advanced beyond initial KEX. */
+		if(from->sptps.label && from->sptps.initiator &&
+		                !from->sptps.instate && !from->sptps.outstate &&
+		                from->sptps.state == SPTPS_KEX && strcmp(myself->name, from->name) < 0) {
+			logger(DEBUG_PROTOCOL, LOG_DEBUG, "Keeping initial SPTPS session with %s after crossed REQ_KEY", from->name);
 			return true;
 		}
 
@@ -552,12 +568,8 @@ bool ans_key_h(connection_t *c, const char *request) {
 		size_t len = b64decode_tinc(key, buf, buflen);
 
 		if(!len || !sptps_receive_data(&from->sptps, buf, len)) {
-			/* Uh-oh. It might be that the tunnel is stuck in some corrupted state,
-			   so let's restart SPTPS in case that helps. But don't do that too often
-			   to prevent storms.
-			   Note that simply relying on handshake timeout is not enough, because
-			   that doesn't apply to key regeneration. */
-			if(from->last_req_key < now.tv_sec - 10) {
+			if(len && from->sptps.receive_error == SPTPS_RECEIVE_KEY_EXHAUSTED &&
+			                from->last_req_key < now.tv_sec - 10) {
 				logger(DEBUG_PROTOCOL, LOG_ERR, "Failed to decode handshake TCP packet from %s (%s), restarting SPTPS", from->name, from->hostname);
 				send_req_key(from);
 			}

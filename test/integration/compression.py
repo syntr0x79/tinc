@@ -143,8 +143,8 @@ def test_valid_level(foo: Tinc, bar: Tinc) -> None:
 
 def test_bogus_level(node: Tinc) -> None:
     """Test that unsupported compression level fails to start."""
-    tincd = node.tincd()
-    _, stderr = tincd.communicate()
+    tincd = node.tincd("-D", "--logfile=/dev/stderr")
+    _, stderr = tincd.communicate(timeout=10)
     check.failure(tincd.returncode)
     check.is_in("Bogus compression level", stderr)
 
@@ -165,7 +165,7 @@ def run_tests() -> None:
             bar.cmd("stop")
 
     with Test("test bogus levels") as ctx:
-        node = ctx.node()
+        node = ctx.node(init=True)
         for level in bogus:
             node.cmd("set", "Compression", str(level))
             test_bogus_level(node)

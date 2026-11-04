@@ -1,0 +1,4 @@
+#!/bin/sh
+set -eu
+ip link set dev "$INTERFACE" up
+ip address replace 10.77.0.1/24 dev "$INTERFACE"

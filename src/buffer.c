@@ -23,7 +23,7 @@
 #include "xalloc.h"
 
 void buffer_compact(buffer_t *buffer, uint32_t maxsize) {
-	if(buffer->len >= maxsize || buffer->offset / 7 > buffer->len / 8) {
+	if(buffer->offset && (buffer->len >= maxsize || buffer->offset / 7 > buffer->len / 8)) {
 		memmove(buffer->data, buffer->data + buffer->offset, buffer->len - buffer->offset);
 		buffer->len -= buffer->offset;
 		buffer->offset = 0;
@@ -33,19 +33,41 @@ void buffer_compact(buffer_t *buffer, uint32_t maxsize) {
 // Make sure we can add size bytes to the buffer, and return a pointer to the start of those bytes.
 
 char *buffer_prepare(buffer_t *buffer, uint32_t size) {
-	if(!buffer->data) {
-		buffer->maxlen = size;
-		buffer->data = xmalloc(size);
-	} else {
-		if(buffer->offset && buffer->len + size > buffer->maxlen) {
-			memmove(buffer->data, buffer->data + buffer->offset, buffer->len - buffer->offset);
-			buffer->len -= buffer->offset;
-			buffer->offset = 0;
+	const uint32_t used = buffer->len - buffer->offset;
+
+	/* Check the live byte count before addition; a consumed prefix can be
+	   reclaimed, so it must not cause a false overflow failure. */
+	if(size > UINT32_MAX - used) {
+		abort();
+	}
+
+	if(!buffer->data || size > buffer->maxlen - buffer->len) {
+		const uint32_t required = used + size;
+
+		if(!buffer->data || required > buffer->maxlen) {
+			uint32_t capacity = buffer->maxlen ? buffer->maxlen : 256;
+
+			/* Doubling amortizes incremental TCP enqueue operations. Saturate
+			   rather than wrapping when the capacity approaches UINT32_MAX. */
+			while(capacity < required) {
+				if(capacity > UINT32_MAX / 2) {
+					capacity = UINT32_MAX;
+					break;
+				}
+
+				capacity *= 2;
+			}
+
+			buffer->data = xrealloc(buffer->data, capacity);
+			buffer->maxlen = capacity;
 		}
 
-		if(buffer->len + size > buffer->maxlen) {
-			buffer->maxlen = buffer->len + size;
-			buffer->data = xrealloc(buffer->data, buffer->maxlen);
+		/* Growth may already have made enough tail room. Only move the live
+		   bytes if the consumed prefix is needed for this particular append. */
+		if(size > buffer->maxlen - buffer->len) {
+			memmove(buffer->data, buffer->data + buffer->offset, used);
+			buffer->len = used;
+			buffer->offset = 0;
 		}
 	}
 
@@ -80,6 +102,10 @@ static char *buffer_consume(buffer_t *buffer, uint32_t size) {
 // Check if there is a complete line in the buffer, and if so, return it NULL-terminated.
 
 char *buffer_readline(buffer_t *buffer) {
+	if(buffer->len == buffer->offset) {
+		return NULL;
+	}
+
 	char *newline = memchr(buffer->data + buffer->offset, '\n', buffer->len - buffer->offset);
 
 	if(!newline) {
@@ -94,7 +120,7 @@ char *buffer_readline(buffer_t *buffer) {
 // Check if we have enough bytes in the buffer, and if so, return a pointer to the start of them.
 
 char *buffer_read(buffer_t *buffer, uint32_t size) {
-	if(buffer->len - buffer->offset < size) {
+	if(!buffer->data || buffer->len - buffer->offset < size) {
 		return NULL;
 	}
 

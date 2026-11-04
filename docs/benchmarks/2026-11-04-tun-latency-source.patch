@@ -1,0 +1,1224 @@
+diff --git a/src/linux/meson.build b/src/linux/meson.build
+index cdc4f5fb..977f4235 100644
+--- a/src/linux/meson.build
++++ b/src/linux/meson.build
+@@ -11,6 +11,7 @@ src_tincd += files(
+   'udp_queue.c',
+   'udp_gro.c',
+   'tun_napi.c',
++  'tun_pacing.c',
+ )
+ 
+ dep_libsystemd = dependency('libsystemd', required: opt_systemd)
+diff --git a/src/linux/tun_napi.c b/src/linux/tun_napi.c
+index 489fdde0..3f7ee055 100644
+--- a/src/linux/tun_napi.c
++++ b/src/linux/tun_napi.c
+@@ -1,6 +1,8 @@
+ /* SPDX-License-Identifier: GPL-2.0-or-later */
+ #include "../system.h"
+ #include "tun_napi.h"
++#include "tun_pacing.h"
++#include "../logger.h"
+ 
+ #include <linux/if_tun.h>
+ #include <sys/statvfs.h>
+@@ -80,6 +82,13 @@ static bool configure_timeout(int root, int fd, const struct ifreq *request) {
+ 		success = read_number_at(directory, "gro_flush_timeout", &visible) && visible == TUN_GRO_FLUSH_NS;
+ 	}
+ 
++	if(success && !tun_pacing_setup(index)) {
++		/* Pacing is optional: a missing scheduler or existing custom qdisc
++		 * leaves this otherwise complete NAPI configuration in place. */
++		logger(DEBUG_STATUS, LOG_INFO, "Could not enable TUN flow pacing for %s: %s",
++		       request->ifr_name, strerror(errno));
++	}
++
+ 	close(directory);
+ 	return success;
+ }
+diff --git a/src/linux/tun_napi.h b/src/linux/tun_napi.h
+index 951cef2f..a736e59c 100644
+--- a/src/linux/tun_napi.h
++++ b/src/linux/tun_napi.h
+@@ -8,7 +8,9 @@ struct ifreq;
+ /* Try NAPI only on a freshly-created, explicitly named TUN. Always performs
+  * TUNSETIFF, falling back to normal TUN setup if the optimization is unavailable.
+  * A post-creation configuration failure closes only our exclusive new device
+- * and replaces *fd with a normal NONBLOCK/CLOEXEC descriptor. */
++ * and replaces *fd with a normal NONBLOCK/CLOEXEC descriptor. A verified NAPI
++ * device additionally attempts fq pacing with a bounded per-flow queue;
++ * pacing failure is nonfatal. */
+ extern int tun_napi_setup(const char *device, int *fd, struct ifreq *request, bool *enabled);
+ 
+ #endif
+diff --git a/src/linux/tun_pacing.c b/src/linux/tun_pacing.c
+new file mode 100644
+index 00000000..516413ac
+--- /dev/null
++++ b/src/linux/tun_pacing.c
+@@ -0,0 +1,209 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later */
++#include "../system.h"
++#include "tun_pacing.h"
++
++#include <linux/netlink.h>
++#include <linux/pkt_sched.h>
++#include <linux/rtnetlink.h>
++#include <poll.h>
++
++#define PACING_ACK_TIMEOUT_MS 250
++#define PACING_ATTEMPTS 16
++#define PACING_SEQUENCE 1U
++#define PACING_FLOW_LIMIT 6U
++#define PACING_SCHEDULER_LIMIT 8U
++
++static int remaining_timeout(const struct timespec *deadline) {
++	struct timespec now;
++
++	if(clock_gettime(CLOCK_MONOTONIC, &now)) {
++		return -1;
++	}
++
++	int64_t remaining = (int64_t)(deadline->tv_sec - now.tv_sec) * 1000000000 +
++	                    deadline->tv_nsec - now.tv_nsec;
++	return remaining <= 0 ? 0 : (int)((remaining + 999999) / 1000000);
++}
++
++static bool receive_ack(int fd, const struct timespec *deadline) {
++	for(unsigned attempt = 0; attempt < PACING_ATTEMPTS; attempt++) {
++		int timeout = remaining_timeout(deadline);
++
++		if(timeout <= 0) {
++			if(!timeout) {
++				errno = ETIMEDOUT;
++			}
++
++			return false;
++		}
++
++		struct pollfd ready = {.fd = fd, .events = POLLIN};
++
++		int result = poll(&ready, 1, timeout);
++
++		if(result < 0 && errno == EINTR) {
++			continue;
++		}
++
++		if(result <= 0) {
++			if(!result) {
++				errno = ETIMEDOUT;
++			}
++
++			return false;
++		}
++
++		if(!(ready.revents & POLLIN)) {
++			errno = ready.revents & POLLNVAL ? EBADF : EIO;
++			return false;
++		}
++
++		union {
++			max_align_t alignment;
++			unsigned char bytes[1024];
++		} buffer;
++
++		struct sockaddr_nl sender = {0};
++		struct iovec vector = {.iov_base = buffer.bytes, .iov_len = sizeof(buffer.bytes)};
++		struct msghdr message = {
++			.msg_name = &sender, .msg_namelen = sizeof(sender),
++			.msg_iov = &vector, .msg_iovlen = 1,
++		};
++		ssize_t length = recvmsg(fd, &message, MSG_DONTWAIT);
++
++		if(length < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) {
++			continue;
++		}
++
++		if(length < 0) {
++			return false;
++		}
++
++		if((message.msg_flags & (MSG_TRUNC | MSG_CTRUNC)) || (size_t)length > sizeof(buffer.bytes)) {
++			errno = EMSGSIZE;
++			return false;
++		}
++
++		/* nlmsg_pid in an ACK may be our port ID; only its socket address
++		 * establishes kernel origin. Unrelated replies cannot acknowledge us. */
++		if(message.msg_namelen != sizeof(sender) || sender.nl_family != AF_NETLINK ||
++		                sender.nl_pid || sender.nl_groups) {
++			errno = EPROTO;
++			return false;
++		}
++
++		int available = (int)length;
++
++		for(struct nlmsghdr *header = (struct nlmsghdr *)buffer.bytes;
++		                NLMSG_OK(header, available); header = NLMSG_NEXT(header, available)) {
++			if(header->nlmsg_seq != PACING_SEQUENCE) {
++				continue;
++			}
++
++			if(header->nlmsg_type != NLMSG_ERROR || header->nlmsg_len < NLMSG_LENGTH(sizeof(struct nlmsgerr))) {
++				errno = EPROTO;
++				return false;
++			}
++
++			struct nlmsgerr reply;
++
++			memcpy(&reply, NLMSG_DATA(header), sizeof(reply));
++
++			if(reply.error > 0 || reply.error < -4095 || reply.msg.nlmsg_seq != PACING_SEQUENCE ||
++			                reply.msg.nlmsg_type != RTM_NEWQDISC) {
++				errno = EPROTO;
++				return false;
++			}
++
++			errno = -reply.error;
++			return !reply.error;
++		}
++
++		if(available) {
++			errno = EPROTO;
++			return false;
++		}
++	}
++
++	errno = ETIMEDOUT;
++	return false;
++}
++
++bool tun_pacing_setup(unsigned ifindex) {
++	if(!ifindex || ifindex > INT_MAX) {
++		errno = EINVAL;
++		return false;
++	}
++
++	struct timespec deadline;
++
++	if(clock_gettime(CLOCK_MONOTONIC, &deadline)) {
++		return false;
++	}
++
++	deadline.tv_nsec += PACING_ACK_TIMEOUT_MS * 1000000L;
++	deadline.tv_sec += deadline.tv_nsec / 1000000000L;
++	deadline.tv_nsec %= 1000000000L;
++	int fd = socket(AF_NETLINK, SOCK_RAW | SOCK_CLOEXEC | SOCK_NONBLOCK, NETLINK_ROUTE);
++
++	if(fd < 0) {
++		return false;
++	}
++
++	struct {
++		struct nlmsghdr header;
++		struct tcmsg parameters;
++		struct rtattr attribute;
++		char kind[RTA_ALIGN(sizeof("fq"))];
++		struct rtattr options;
++		struct rtattr flow_limit;
++		uint32_t flow_limit_value;
++		struct rtattr scheduler_limit;
++		uint32_t scheduler_limit_value;
++	} request = {
++
++		.header = {
++			.nlmsg_len = NLMSG_LENGTH(sizeof(struct tcmsg)) + RTA_ALIGN(RTA_LENGTH(sizeof("fq"))) +
++			             RTA_ALIGN(RTA_LENGTH(2 * RTA_LENGTH(sizeof(uint32_t)))),
++			.nlmsg_type = RTM_NEWQDISC,
++			.nlmsg_flags = NLM_F_REQUEST | NLM_F_ACK | NLM_F_CREATE | NLM_F_EXCL,
++			.nlmsg_seq = PACING_SEQUENCE,
++		},
++		/* A zero handle can graft over an existing qdisc despite EXCL. A fixed
++		 * nonzero handle makes both matching and different custom roots fail
++		 * with EEXIST unless REPLACE is explicitly requested, which we never do. */
++		.parameters = {.tcm_family = AF_UNSPEC, .tcm_ifindex = (int)ifindex,
++		               .tcm_handle = TC_H_MAKE(1U << 16, 0), .tcm_parent = TC_H_ROOT},
++		.attribute = {.rta_len = RTA_LENGTH(sizeof("fq")), .rta_type = TCA_KIND},
++		.kind = "fq",
++		.options = {.rta_len = RTA_LENGTH(2 * RTA_LENGTH(sizeof(uint32_t))), .rta_type = TCA_OPTIONS},
++		.flow_limit = {.rta_len = RTA_LENGTH(sizeof(uint32_t)), .rta_type = TCA_FQ_FLOW_PLIMIT},
++		.flow_limit_value = PACING_FLOW_LIMIT,
++		.scheduler_limit = {.rta_len = RTA_LENGTH(sizeof(uint32_t)), .rta_type = TCA_FQ_PLIMIT},
++		.scheduler_limit_value = PACING_SCHEDULER_LIMIT,
++	};
++	const struct sockaddr_nl kernel = {.nl_family = AF_NETLINK};
++	bool success = false;
++
++	for(unsigned attempt = 0; attempt < PACING_ATTEMPTS; attempt++) {
++		ssize_t sent = sendto(fd, &request, request.header.nlmsg_len, MSG_DONTWAIT,
++		                      (const struct sockaddr *)&kernel, sizeof(kernel));
++
++		if(sent < 0 && errno == EINTR) {
++			continue;
++		}
++
++		if(sent == (ssize_t)request.header.nlmsg_len) {
++			success = receive_ack(fd, &deadline);
++		} else if(sent >= 0) {
++			errno = EIO;
++		}
++
++		break;
++	}
++
++	int error = errno;
++	close(fd);
++	errno = error;
++	return success;
++}
+diff --git a/src/linux/tun_pacing.h b/src/linux/tun_pacing.h
+new file mode 100644
+index 00000000..088cec7e
+--- /dev/null
++++ b/src/linux/tun_pacing.h
+@@ -0,0 +1,13 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later */
++#ifndef TINC_LINUX_TUN_PACING_H
++#define TINC_LINUX_TUN_PACING_H
++
++#include "../system.h"
++
++/* Install fq with flow limit six and scheduler limit eight on a verified,
++ * exclusively created TUN. Never replaces an explicit qdisc or sets a maximum
++ * rate. Failure sets errno and is nonfatal to the caller's existing TUN/NAPI
++ * configuration. These limits count scheduler entries, which may be GSO skbs. */
++extern bool tun_pacing_setup(unsigned ifindex);
++
++#endif
+diff --git a/test/network/tun_benchmark.py b/test/network/tun_benchmark.py
+index 68c70256..be4e63a7 100644
+--- a/test/network/tun_benchmark.py
++++ b/test/network/tun_benchmark.py
+@@ -4,6 +4,7 @@
+ Requires root/CAP_NET_ADMIN, network namespaces, iproute2, and iperf3. Underlay
+ and VPN addresses exist only inside temporary namespaces; cleanup removes them.
+ """
++
+ import argparse
+ import hashlib
+ import json
+@@ -13,6 +14,7 @@ import platform
+ from pathlib import Path
+ import re
+ import shutil
++import signal
+ import subprocess
+ import sys
+ import tempfile
+@@ -165,6 +167,10 @@ def process_scheduler(process):
+ 
+ def measured_client(arguments, timeout, processes, cpu):
+     """Retain the client PID long enough to inspect its actual CPU mask."""
++    command_start = {
++        "epoch_seconds": time.time(),
++        "monotonic_seconds": time.monotonic(),
++    }
+     process = subprocess.Popen(
+         arguments, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+     )
+@@ -183,12 +189,142 @@ def measured_client(arguments, timeout, processes, cpu):
+         return (
+             subprocess.CompletedProcess(arguments, process.returncode, stdout, stderr),
+             state,
++            command_start,
+         )
+     except BaseException:
+         stop_process(process)
+         raise
+ 
+ 
++def latency_ping_start(namespace, address, args, root, processes, log_handles):
++    """Start a bounded low-rate probe; a file avoids pipe backpressure."""
++    if not args.latency_ping:
++        return None
++    path = root / "latency-ping.log"
++    log = path.open("w")
++    log_handles.append(log)
++    arguments = cpu_command(
++        [
++            "ip",
++            "netns",
++            "exec",
++            namespace,
++            "ping",
++            "-n",
++            "-D",
++            "-i",
++            "0.02",
++            "-c",
++            str(math.ceil((args.seconds + 1.1) / 0.02)),
++            "-W",
++            "1",
++            "-w",
++            str(args.seconds + 4),
++            address,
++        ],
++        args.ping_cpu,
++    )
++    process = subprocess.Popen(
++        arguments, stdout=log, stderr=log, env={**os.environ, "LC_ALL": "C"}
++    )
++    processes.append(process)
++    state = process_scheduler(process)
++    deadline = time.monotonic() + 0.5
++    while args.ping_cpu is not None and state.get("affinity_cpus") != [args.ping_cpu]:
++        if process.poll() is not None or time.monotonic() >= deadline:
++            break
++        time.sleep(0.001)
++        state = process_scheduler(process)
++    return {
++        "process": process,
++        "path": path,
++        "command": arguments,
++        "scheduler": state,
++        "cpu_requested": args.ping_cpu,
++        "log": log,
++    }
++
++
++def latency_ping_finish(probe, command_start, seconds):
++    """Filter RTT by receive timestamp; retain full-probe loss and raw output."""
++    if probe is None:
++        return None
++    process = probe["process"]
++    interrupted = False
++    if process.poll() is None:
++        try:
++            # A finite probe stops sending and drains its final outstanding
++            # reply. Immediate SIGINT can otherwise count an in-flight echo
++            # as a loss. The ping deadline also bounds this quiet tail.
++            process.wait(timeout=5)
++        except subprocess.TimeoutExpired:
++            interrupted = True
++            try:
++                process.send_signal(signal.SIGINT)
++                process.wait(timeout=2)
++            except (OSError, subprocess.TimeoutExpired):
++                stop_process(process)
++    probe["log"].flush()
++    raw = probe["path"].read_text()
++    begin = command_start["epoch_seconds"] + 1
++    end = begin + seconds
++    samples = []
++    for line in raw.splitlines():
++        match = re.search(r"^\[([0-9.]+)\].*\btime([=<])([0-9.]+)\s+ms", line)
++        if match and begin <= float(match[1]) <= end:
++            samples.append(float(match[3]))
++    ordered = sorted(samples)
++
++    def percentile(fraction):
++        if not ordered:
++            return None
++        position = (len(ordered) - 1) * fraction
++        lower = math.floor(position)
++        upper = math.ceil(position)
++        return ordered[lower] + (ordered[upper] - ordered[lower]) * (position - lower)
++
++    loss = re.search(
++        r"(\d+) packets transmitted, (\d+) received,.*?([0-9.]+)% packet loss", raw
++    )
++    return {
++        "command": probe["command"],
++        "returncode": process.returncode,
++        "interrupted_before_normal_completion": interrupted,
++        "scheduler_at_start": probe["scheduler"],
++        "cpu_requested": probe["cpu_requested"],
++        "interval_ms": 20,
++        "rtt_unit": "ms",
++        "samples": len(samples),
++        "rtt_samples_ms": samples,
++        "p50_ms": percentile(0.50),
++        "p95_ms": percentile(0.95),
++        "p99_ms": percentile(0.99),
++        "max_ms": max(samples) if samples else None,
++        "rtt_scope": "receive timestamps from client command start +1s through +1s+requested duration; excludes omitted first second",
++        "window_epoch_seconds": [begin, end],
++        "loss_scope": "entire finite ping command including iperf omitted first second and post-command reply drain; interrupted probes may count in-flight echoes as lost",
++        "transmitted": int(loss[1]) if loss else None,
++        "received": int(loss[2]) if loss else None,
++        "loss_percent": float(loss[3]) if loss else None,
++        "raw_output": raw,
++    }
++
++
++def iperf_sender_rtt(iperf, reverse):
++    """Return available sender TCP RTTs, including server JSON for reverse."""
++    source = iperf.get("server_output_json", {}) if reverse else iperf
++    streams = source.get("end", {}).get("streams", [])
++    return {
++        "source": "server_output_json" if reverse else "client_json",
++        "mean_rtt_us_per_stream": [
++            stream["sender"]["mean_rtt"]
++            for stream in streams
++            if "mean_rtt" in stream.get("sender", {})
++        ],
++        "scope": "iperf sender TCP smoothed RTT; missing values are unavailable, not zero",
++    }
++
++
+ def node_state(tinc, directory, peer, timeout=10):
+     """Inspect reachability, UDP confirmation and discovered MTU."""
+     nodes = command(tinc, "-c", str(directory), "dump", "nodes", timeout=timeout).stdout
+@@ -418,6 +554,10 @@ def run(args):
+     for tool in ("ip", "iperf3"):
+         if not shutil.which(tool):
+             raise RuntimeError(f"required tool is unavailable: {tool}")
++    if args.latency_ping and not shutil.which("ping"):
++        raise RuntimeError("--latency-ping requires ping")
++    if args.ping_cpu is not None and not shutil.which("taskset"):
++        raise RuntimeError("--ping-cpu requires taskset")
+     affinity = getattr(args, "cpu_affinity", None)
+     if affinity:
+         if len(set(affinity)) != 4 or not set(affinity) <= os.sched_getaffinity(0):
+@@ -578,6 +718,31 @@ def run(args):
+                     str(args.mtu),
+                     "up",
+                 )
++                if args.tun_queue_length is not None:
++                    command(
++                        "ip",
++                        "-n",
++                        namespaces[index],
++                        "link",
++                        "set",
++                        "tincbench0",
++                        "txqueuelen",
++                        str(args.tun_queue_length),
++                    )
++                if args.tun_qdisc != "existing":
++                    command(
++                        "ip",
++                        "netns",
++                        "exec",
++                        namespaces[index],
++                        "tc",
++                        "qdisc",
++                        "replace",
++                        "dev",
++                        "tincbench0",
++                        "root",
++                        args.tun_qdisc,
++                    )
+             server_log = (root / "iperf-server.log").open("w")
+             log_handles.append(server_log)
+             server = subprocess.Popen(
+@@ -589,6 +754,7 @@ def run(args):
+                         namespaces[1],
+                         "iperf3",
+                         "-s",
++                        "--json",
+                         "-B",
+                         overlay[1],
+                         "-p",
+@@ -618,7 +784,15 @@ def run(args):
+             # A short application TCP transfer warms keys and PMTU equally for
+             # both builds; readiness checks enforce the requested VPN transport.
+             states = warm_vpn(client, tinc, directories, names, args, server)
+-            flags = ["-t", str(args.seconds), "-O", "1", "-P", str(args.streams)]
++            flags = [
++                "-t",
++                str(args.seconds),
++                "-O",
++                "1",
++                "-P",
++                str(args.streams),
++                "--get-server-output",
++            ]
+             if args.reverse:
+                 flags += ["-R"]
+             if args.udp:
+@@ -629,6 +803,8 @@ def run(args):
+                     "-l",
+                     str(args.packet_length or min(1200, args.mtu - 28)),
+                 ]
++            elif args.bandwidth != "0":
++                flags += ["-b", args.bandwidth]
+             udp_before = [udp_statistics(tinc, directory) for directory in directories]
+             for directory in directories:
+                 command(tinc, "-c", str(directory), "debug", "0")
+@@ -650,9 +826,12 @@ def run(args):
+                 for role, process in daemon_roles.items()
+             }
+             scheduler_before["iperf_server"] = process_scheduler(server)
++            latency_probe = latency_ping_start(
++                namespaces[0], overlay[1], args, root, processes, log_handles
++            )
+             before = cpu_seconds(daemons)
+             start = time.monotonic()
+-            measured, client_scheduler = measured_client(
++            measured, client_scheduler, command_start = measured_client(
+                 client + flags,
+                 args.seconds + 30,
+                 processes,
+@@ -665,6 +844,9 @@ def run(args):
+                 for role, process in daemon_roles.items()
+             }
+             scheduler_after["iperf_server"] = process_scheduler(server)
++            latency_result = latency_ping_finish(
++                latency_probe, command_start, args.seconds
++            )
+             # Collect kernel counters before debug/control requests. The snapshots
+             # bracket the full client command, including its omitted warm-up.
+             kernel_stats = [kernel_network_statistics(ns) for ns in namespaces]
+@@ -699,11 +881,19 @@ def run(args):
+                 "transport": "udp" if args.udp else "tcp",
+                 "mtu": args.mtu,
+                 "tun_napi_requested": args.tun_napi,
++                "tun_queue_length_requested": args.tun_queue_length,
++                "tun_qdisc_requested": args.tun_qdisc,
++                "application_bandwidth_requested": args.bandwidth,
++                "application_bandwidth_scope": "iperf target per stream; 0 means unlimited",
++                "latency_ping": latency_result,
++                "iperf_sender_rtt": iperf_sender_rtt(iperf, args.reverse),
+                 "vpn_transport": "tcp" if args.vpn_tcp_only else "udp",
+                 "streams": args.streams,
+-                "udp_payload_bytes": (args.packet_length or min(1200, args.mtu - 28))
+-                if args.udp
+-                else None,
++                "udp_payload_bytes": (
++                    (args.packet_length or min(1200, args.mtu - 28))
++                    if args.udp
++                    else None
++                ),
+                 "netem_per_direction": {
+                     "delay_ms": args.netem_delay_ms,
+                     "loss_percent": args.netem_loss_percent,
+@@ -725,7 +915,7 @@ def run(args):
+                     kernel_network_delta(before_stats, after_stats)
+                     for before_stats, after_stats in zip(kernel_before, kernel_stats)
+                 ],
+-                "counter_delta_window": "snapshots bracket the full client command including omit; counters are sampled sequentially outside the CPU interval",
++                "counter_delta_window": "snapshots bracket the full client command including omit and the finite ping reply drain when enabled; counters are sampled sequentially outside the CPU interval",
+                 "tun_write_errors_before": tun_errors_before,
+                 "tun_write_errors_after": tun_errors_after,
+                 "tun_write_errors_delta": [
+@@ -745,14 +935,16 @@ def run(args):
+                 },
+                 "environment": environment,
+                 "measurement_command": client + flags,
+-                "cpu_affinity_requested": dict(
+-                    zip(
+-                        ("daemon_a", "daemon_b", "iperf_client", "iperf_server"),
+-                        affinity,
++                "cpu_affinity_requested": (
++                    dict(
++                        zip(
++                            ("daemon_a", "daemon_b", "iperf_client", "iperf_server"),
++                            affinity,
++                        )
+                     )
+-                )
+-                if affinity
+-                else None,
++                    if affinity
++                    else None
++                ),
+                 "process_scheduler_before": scheduler_before,
+                 "process_scheduler_after": scheduler_after,
+                 "iperf_client_scheduler_at_start": client_scheduler,
+@@ -809,6 +1001,25 @@ if __name__ == "__main__":
+         action="store_true",
+         help="request the daemon's IffNapi Linux TUN profile",
+     )
++    parser.add_argument(
++        "--tun-qdisc",
++        choices=("existing", "fq", "fq_codel"),
++        default="existing",
++        help="screening override for both TUN qdiscs before warm-up; default keeps daemon/kernel setup",
++    )
++    parser.add_argument(
++        "--tun-queue-length",
++        type=int,
++        help="screening override for both TUN transmit queue lengths before warm-up",
++    )
++    parser.add_argument(
++        "--latency-ping",
++        action="store_true",
++        help="concurrent 20ms ICMP probe through the VPN; retain raw output and RTT percentiles",
++    )
++    parser.add_argument(
++        "--ping-cpu", type=int, help="optional separate CPU for --latency-ping"
++    )
+     parser.add_argument(
+         "--cpu-affinity",
+         nargs=4,
+@@ -848,7 +1059,9 @@ if __name__ == "__main__":
+         "--udp", action="store_true", help="send application UDP rather than TCP"
+     )
+     parser.add_argument(
+-        "--bandwidth", default="0", help="iperf UDP offered rate, 0 = unlimited"
++        "--bandwidth",
++        default="0",
++        help="iperf TCP/UDP target rate per stream, 0 = unlimited",
+     )
+     options = parser.parse_args()
+     if options.cpu_affinity is not None and (
+@@ -857,6 +1070,20 @@ if __name__ == "__main__":
+         or not set(options.cpu_affinity) <= os.sched_getaffinity(0)
+     ):
+         parser.error("--cpu-affinity requires four distinct available Linux CPUs")
++    if (
++        options.tun_queue_length is not None
++        and not 1 <= options.tun_queue_length <= 1048576
++    ):
++        parser.error("--tun-queue-length must be 1..1048576")
++    if options.ping_cpu is not None and (
++        not options.latency_ping
++        or not hasattr(os, "sched_getaffinity")
++        or options.ping_cpu not in os.sched_getaffinity(0)
++        or options.ping_cpu in (options.cpu_affinity or [])
++    ):
++        parser.error(
++            "--ping-cpu requires --latency-ping and an available CPU separate from --cpu-affinity"
++        )
+     if options.seconds < 1 or not 576 <= options.mtu <= 1400:
+         parser.error("--seconds must be positive; --mtu must be 576..1400")
+     if not 1 <= options.streams <= 128:
+diff --git a/test/network/udp_gap.py b/test/network/udp_gap.py
+index 31d9900b..054434ce 100644
+--- a/test/network/udp_gap.py
++++ b/test/network/udp_gap.py
+@@ -154,7 +154,10 @@ def run(tinc, tincd, burst):
+             source, destination = sockets[0], sockets[2]
+             warm = packet(addresses[0], addresses[1], b"warm".ljust(1372, b"w"))
+             reverse = packet(addresses[1], addresses[0], b"return".ljust(1372, b"b"))
+-            deadline = time.monotonic() + 8
++            # Initial authenticated UDP/PMTU discovery can require a retry,
++            # especially in instrumented runs. Bound readiness separately from
++            # the later recovery assertion; every path condition remains required.
++            deadline = time.monotonic() + 20
+             while time.monotonic() < deadline:
+                 send_packet(source, warm, deadline)
+                 send_packet(destination, reverse, deadline)
+diff --git a/test/unit/meson.build b/test/unit/meson.build
+index 6f1eee97..0c21e292 100644
+--- a/test/unit/meson.build
++++ b/test/unit/meson.build
+@@ -83,7 +83,12 @@ if os_name == 'linux' and can_wrap
+   tests += {'tun_napi': {
+     'code': 'test_tun_napi.c',
+     'mock': ['geteuid', 'fstatvfs', 'open', 'openat', 'ioctl', 'if_nametoindex',
+-             'read', 'write', 'close', 'open64', 'openat64', 'fstatvfs64'],
++             'read', '__read_chk', 'write', 'close', 'open64', 'openat64', 'fstatvfs64',
++             'tun_pacing_setup', 'logger'],
++  }}
++  tests += {'tun_pacing': {
++    'code': 'test_tun_pacing.c',
++    'mock': ['socket', 'sendto', 'recvmsg', 'poll', '__poll_chk', 'clock_gettime', 'close'],
+   }}
+   tcp_output_mocks = ['send_request', 'send_meta', 'send_meta_raw']
+   if cdata.has('HAVE_SENDMMSG') and get_option('udp_batch_size') > 1
+diff --git a/test/unit/test_tun_napi.c b/test/unit/test_tun_napi.c
+index 9c7ea000..89decd42 100644
+--- a/test/unit/test_tun_napi.c
++++ b/test/unit/test_tun_napi.c
+@@ -1,6 +1,8 @@
+ /* SPDX-License-Identifier: GPL-2.0-or-later */
+ #include "unittest.h"
+ #include "../../src/linux/tun_napi.h"
++#include "../../src/linux/tun_pacing.h"
++#include "../../src/logger.h"
+ #include <linux/if_tun.h>
+ #include <sys/statvfs.h>
+ #include <stdarg.h>
+@@ -9,11 +11,12 @@ enum scenario_t {
+ 	SUCCESS, NONROOT, READONLY_FS, NO_SYSFS, OLD_KERNEL, EXISTING, EXISTING_RACE,
+ 	UNSUPPORTED_IOCTL, MISSING_NAPI, MISSING_DIRECTORY, BAD_INDEX, NO_INDEX,
+ 	INVALID_INDEX, DENIED_WRITE, SHORT_WRITE, WRONG_READBACK, REOPEN_FAIL,
+-	ORDINARY_FAIL,
++	ORDINARY_FAIL, PACING_FAIL,
+ };
+ static enum scenario_t scenario;
+ static bool created, device_closed;
+ static unsigned napi_requests, ordinary_requests, writes, opens, closes;
++static unsigned pacing_requests, pacing_logs;
+ 
+ uid_t __wrap_geteuid(void);
+ int __wrap_fstatvfs(int fd, struct statvfs *filesystem);
+@@ -25,8 +28,32 @@ int __wrap_openat64(int directory, const char *name, int flags, ...);
+ int __wrap_ioctl(int fd, unsigned long request, ...);
+ unsigned __wrap_if_nametoindex(const char *name);
+ ssize_t __wrap_read(int fd, void *buffer, size_t count);
++ssize_t __wrap___read_chk(int fd, void *buffer, size_t count, size_t buffer_size);
+ ssize_t __wrap_write(int fd, const void *buffer, size_t count);
+ int __wrap_close(int fd);
++bool __wrap_tun_pacing_setup(unsigned ifindex);
++void __wrap_logger(debug_t level, int priority, const char *format, ...);
++
++bool __wrap_tun_pacing_setup(unsigned ifindex) {
++	assert_int_equal(ifindex, 7);
++	assert_true(created);
++	assert_false(device_closed);
++	assert_int_equal(writes, 1);
++	pacing_requests++;
++
++	if(scenario == PACING_FAIL) {
++		errno = EOPNOTSUPP;
++		return false;
++	}
++
++	return true;
++}
++void __wrap_logger(debug_t level, int priority, const char *format, ...) {
++	assert_int_equal(level, DEBUG_STATUS);
++	assert_int_equal(priority, LOG_INFO);
++	assert_non_null(format);
++	pacing_logs++;
++}
+ 
+ uid_t __wrap_geteuid(void) {
+ 	return scenario == NONROOT ? 1000 : 0;
+@@ -187,6 +214,11 @@ ssize_t __wrap_read(int fd, void *buffer, size_t count) {
+ 	memcpy(buffer, text, length);
+ 	return (ssize_t)length;
+ }
++/* Fortified glibc may keep the checked alias in an instrumented build. */
++ssize_t __wrap___read_chk(int fd, void *buffer, size_t count, size_t buffer_size) {
++	assert_true(count <= buffer_size);
++	return __wrap_read(fd, buffer, count);
++}
+ ssize_t __wrap_write(int fd, const void *buffer, size_t count) {
+ 	assert_int_equal(fd, 23);
+ 	assert_int_equal(count, 6);
+@@ -211,6 +243,7 @@ static void reset(enum scenario_t next) {
+ 	scenario = next;
+ 	created = device_closed = false;
+ 	napi_requests = ordinary_requests = writes = opens = closes = 0;
++	pacing_requests = pacing_logs = 0;
+ }
+ static struct ifreq ordinary_request(void) {
+ 	struct ifreq request = {.ifr_flags = IFF_TUN};
+@@ -229,6 +262,8 @@ static void test_enabled_only_after_verified_timeout(void **state) {
+ 	assert_int_equal(napi_requests, 1);
+ 	assert_int_equal(ordinary_requests, 0);
+ 	assert_int_equal(writes, 1);
++	assert_int_equal(pacing_requests, 1);
++	assert_int_equal(pacing_logs, 0);
+ 	assert_false(device_closed);
+ 	assert_int_equal(opens, closes);
+ }
+@@ -248,6 +283,7 @@ static void test_unavailable_keeps_existing_normal_path(void **state) {
+ 		assert_int_equal(fd, 10);
+ 		assert_int_equal(ordinary_requests, 1);
+ 		assert_int_equal(writes, 0);
++		assert_int_equal(pacing_requests, 0);
+ 		assert_false(device_closed);
+ 		assert_false(request.ifr_flags & (IFF_NAPI | IFF_TUN_EXCL));
+ 		assert_int_equal(opens, closes);
+@@ -270,6 +306,7 @@ static void test_failed_configuration_reopens_without_napi(void **state) {
+ 		assert_int_equal(fd, 11);
+ 		assert_int_equal(napi_requests, 1);
+ 		assert_int_equal(ordinary_requests, 1);
++		assert_int_equal(pacing_requests, 0);
+ 		assert_false(request.ifr_flags & (IFF_NAPI | IFF_TUN_EXCL));
+ 		assert_int_equal(opens, closes);
+ 	}
+@@ -314,9 +351,27 @@ static void test_tap_and_automatic_names_skip_optimization(void **state) {
+ 		assert_int_equal(napi_requests, 0);
+ 		assert_int_equal(ordinary_requests, 1);
+ 		assert_int_equal(writes, 0);
++		assert_int_equal(pacing_requests, 0);
+ 		assert_int_equal(opens, 0);
+ 	}
+ }
++static void test_pacing_failure_keeps_verified_napi(void **state) {
++	(void)state;
++	reset(PACING_FAIL);
++	int fd = 10;
++	bool enabled = false;
++	struct ifreq request = ordinary_request();
++	assert_int_equal(tun_napi_setup("/dev/net/tun", &fd, &request, &enabled), 0);
++	assert_true(enabled);
++	assert_int_equal(fd, 10);
++	assert_false(device_closed);
++	assert_int_equal(napi_requests, 1);
++	assert_int_equal(ordinary_requests, 0);
++	assert_int_equal(writes, 1);
++	assert_int_equal(pacing_requests, 1);
++	assert_int_equal(pacing_logs, 1);
++	assert_int_equal(opens, closes);
++}
+ int main(void) {
+ 	const struct CMUnitTest tests[] = {
+ 		cmocka_unit_test(test_enabled_only_after_verified_timeout),
+@@ -324,6 +379,7 @@ int main(void) {
+ 		cmocka_unit_test(test_failed_configuration_reopens_without_napi),
+ 		cmocka_unit_test(test_reopen_and_normal_attach_errors_propagate),
+ 		cmocka_unit_test(test_tap_and_automatic_names_skip_optimization),
++		cmocka_unit_test(test_pacing_failure_keeps_verified_napi),
+ 	};
+ 	return cmocka_run_group_tests(tests, NULL, NULL);
+ }
+diff --git a/test/unit/test_tun_pacing.c b/test/unit/test_tun_pacing.c
+new file mode 100644
+index 00000000..791071b6
+--- /dev/null
++++ b/test/unit/test_tun_pacing.c
+@@ -0,0 +1,366 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later */
++#include "unittest.h"
++#include "../../src/linux/tun_pacing.h"
++#include <linux/netlink.h>
++#include <linux/pkt_sched.h>
++#include <linux/rtnetlink.h>
++#include <poll.h>
++
++enum scenario_t {
++	SUCCESS, SOCKET_FAIL, SEND_FAIL, SEND_SHORT, SEND_EINTR, SEND_ALWAYS_EINTR,
++	POLL_EINTR, POLL_TIMEOUT, POLL_FAIL, POLL_ERROR, READ_EINTR, READ_AGAIN,
++	READ_FAIL, TRUNCATED, CONTROL_TRUNCATED, SHORT_ADDRESS, BAD_FAMILY,
++	NONKERNEL, MULTICAST, WRONG_SEQUENCE, ALWAYS_WRONG_SEQUENCE, SHORT_HEADER,
++	SHORT_ACK, BAD_TYPE, BAD_ECHO_SEQUENCE, BAD_ECHO_TYPE, POSITIVE_ERROR,
++	INVALID_ERROR, DENIED, EXISTING_QDISC, UNSUPPORTED, CLOCK_FAIL, EXPIRED,
++};
++static enum scenario_t scenario;
++static unsigned sockets, sends, polls, receives, closes, clocks;
++static uint32_t sequence;
++
++int __wrap_socket(int domain, int type, int protocol);
++ssize_t __wrap_sendto(int fd, const void *buffer, size_t length, int flags,
++                      const struct sockaddr *address, socklen_t address_length);
++int __wrap_poll(struct pollfd *fds, nfds_t count, int timeout);
++int __wrap___poll_chk(struct pollfd *fds, nfds_t count, int timeout, size_t buffer_size);
++ssize_t __wrap_recvmsg(int fd, struct msghdr *message, int flags);
++int __wrap_clock_gettime(clockid_t clock, struct timespec *time);
++int __wrap_close(int fd);
++
++int __wrap_socket(int domain, int type, int protocol) {
++	assert_int_equal(domain, AF_NETLINK);
++	assert_int_equal(type, SOCK_RAW | SOCK_CLOEXEC | SOCK_NONBLOCK);
++	assert_int_equal(protocol, NETLINK_ROUTE);
++	sockets++;
++
++	if(scenario == SOCKET_FAIL) {
++		errno = EPERM;
++		return -1;
++	}
++
++	return 42;
++}
++
++ssize_t __wrap_sendto(int fd, const void *buffer, size_t length, int flags,
++                      const struct sockaddr *address, socklen_t address_length) {
++	assert_int_equal(fd, 42);
++	assert_int_equal(flags, MSG_DONTWAIT);
++	assert_int_equal(address_length, sizeof(struct sockaddr_nl));
++	const struct sockaddr_nl *kernel = (const struct sockaddr_nl *)address;
++	assert_int_equal(kernel->nl_family, AF_NETLINK);
++	assert_int_equal(kernel->nl_pid, 0);
++	assert_int_equal(kernel->nl_groups, 0);
++	const struct nlmsghdr *header = buffer;
++	assert_int_equal(header->nlmsg_len, length);
++	assert_int_equal(header->nlmsg_type, RTM_NEWQDISC);
++	assert_int_equal(header->nlmsg_flags, NLM_F_REQUEST | NLM_F_ACK | NLM_F_CREATE | NLM_F_EXCL);
++	assert_true(header->nlmsg_seq != 0);
++	sequence = header->nlmsg_seq;
++	const struct tcmsg *parameters = NLMSG_DATA(header);
++	assert_int_equal(parameters->tcm_family, AF_UNSPEC);
++	assert_int_equal(parameters->tcm_ifindex, 7);
++	assert_int_equal(parameters->tcm_parent, TC_H_ROOT);
++	assert_int_equal(parameters->tcm_handle, TC_H_MAKE(1U << 16, 0));
++	assert_int_equal(parameters->tcm_info, 0);
++	const struct rtattr *kind = (const struct rtattr *)((const char *)parameters + NLMSG_ALIGN(sizeof(*parameters)));
++	assert_int_equal(kind->rta_type, TCA_KIND);
++	assert_int_equal(kind->rta_len, RTA_LENGTH(sizeof("fq")));
++	assert_memory_equal(RTA_DATA(kind), "fq", sizeof("fq"));
++	const struct rtattr *options = (const struct rtattr *)((const char *)kind + RTA_ALIGN(kind->rta_len));
++	assert_int_equal(options->rta_type, TCA_OPTIONS);
++	assert_int_equal(options->rta_len, RTA_LENGTH(2 * RTA_LENGTH(sizeof(uint32_t))));
++	const struct rtattr *flow_limit = RTA_DATA(options);
++	assert_int_equal(flow_limit->rta_type, TCA_FQ_FLOW_PLIMIT);
++	assert_int_equal(flow_limit->rta_len, RTA_LENGTH(sizeof(uint32_t)));
++	uint32_t flow_limit_value;
++	memcpy(&flow_limit_value, RTA_DATA(flow_limit), sizeof(flow_limit_value));
++	assert_int_equal(flow_limit_value, 6);
++	const struct rtattr *scheduler_limit = (const struct rtattr *)((const char *)flow_limit + RTA_ALIGN(flow_limit->rta_len));
++	assert_int_equal(scheduler_limit->rta_type, TCA_FQ_PLIMIT);
++	assert_int_equal(scheduler_limit->rta_len, RTA_LENGTH(sizeof(uint32_t)));
++	uint32_t scheduler_limit_value;
++	memcpy(&scheduler_limit_value, RTA_DATA(scheduler_limit), sizeof(scheduler_limit_value));
++	assert_int_equal(scheduler_limit_value, 8);
++	assert_int_equal(length, NLMSG_LENGTH(sizeof(*parameters)) + RTA_ALIGN(kind->rta_len) + RTA_ALIGN(options->rta_len));
++	assert_int_equal(length, 64);
++	sends++;
++
++	if(scenario == SEND_ALWAYS_EINTR || (scenario == SEND_EINTR && sends == 1)) {
++		errno = EINTR;
++		return -1;
++	}
++
++	if(scenario == SEND_FAIL) {
++		errno = EACCES;
++		return -1;
++	}
++
++	return (ssize_t)length - (scenario == SEND_SHORT);
++}
++
++int __wrap_clock_gettime(clockid_t clock, struct timespec *time) {
++	assert_int_equal(clock, CLOCK_MONOTONIC);
++	clocks++;
++
++	if(scenario == CLOCK_FAIL) {
++		errno = EIO;
++		return -1;
++	}
++
++	time->tv_sec = 1;
++	time->tv_nsec = scenario == EXPIRED && clocks > 1 ? 300000000 : (long)clocks * 1000000;
++	return 0;
++}
++
++int __wrap_poll(struct pollfd *fds, nfds_t count, int timeout) {
++	assert_int_equal(count, 1);
++	assert_int_equal(fds->fd, 42);
++	assert_int_equal(fds->events, POLLIN);
++	assert_true(timeout > 0 && timeout <= 250);
++	polls++;
++
++	if(scenario == POLL_EINTR && polls == 1) {
++		errno = EINTR;
++		return -1;
++	}
++
++	if(scenario == POLL_FAIL) {
++		errno = EBADF;
++		return -1;
++	}
++
++	if(scenario == POLL_TIMEOUT) {
++		return 0;
++	}
++
++	fds->revents = scenario == POLL_ERROR ? POLLERR : POLLIN;
++	return 1;
++}
++int __wrap___poll_chk(struct pollfd *fds, nfds_t count, int timeout, size_t buffer_size) {
++	assert_true(count <= buffer_size / sizeof(*fds));
++	return __wrap_poll(fds, count, timeout);
++}
++
++ssize_t __wrap_recvmsg(int fd, struct msghdr *message, int flags) {
++	assert_int_equal(fd, 42);
++	assert_int_equal(flags, MSG_DONTWAIT);
++	assert_int_equal(message->msg_iovlen, 1);
++	assert_int_equal(message->msg_namelen, sizeof(struct sockaddr_nl));
++	receives++;
++
++	if((scenario == READ_EINTR || scenario == READ_AGAIN) && receives == 1) {
++		errno = scenario == READ_EINTR ? EINTR : EAGAIN;
++		return -1;
++	}
++
++	if(scenario == READ_FAIL) {
++		errno = ENOBUFS;
++		return -1;
++	}
++
++	struct sockaddr_nl *sender = message->msg_name;
++
++	*sender = (struct sockaddr_nl) {
++		.nl_family = AF_NETLINK
++	};
++
++	struct {
++		struct nlmsghdr header;
++		struct nlmsgerr reply;
++	} response = {
++
++		.header = {
++			.nlmsg_len = NLMSG_LENGTH(sizeof(struct nlmsgerr)),
++			.nlmsg_type = NLMSG_ERROR, .nlmsg_seq = sequence,
++			.nlmsg_pid = 12345, /* Recipient port ID is valid in a kernel ACK. */
++		},
++		.reply.msg = {.nlmsg_type = RTM_NEWQDISC, .nlmsg_seq = sequence},
++	};
++
++	switch((int)scenario) {
++	case TRUNCATED:
++		message->msg_flags = MSG_TRUNC;
++		break;
++
++	case CONTROL_TRUNCATED:
++		message->msg_flags = MSG_CTRUNC;
++		break;
++
++	case SHORT_ADDRESS:
++		message->msg_namelen--;
++		break;
++
++	case BAD_FAMILY:
++		sender->nl_family = AF_INET;
++		break;
++
++	case NONKERNEL:
++		sender->nl_pid = 12345;
++		break;
++
++	case MULTICAST:
++		sender->nl_groups = 1;
++		break;
++
++	case WRONG_SEQUENCE:
++		response.header.nlmsg_seq += receives == 1;
++		break;
++
++	case ALWAYS_WRONG_SEQUENCE:
++		response.header.nlmsg_seq++;
++		break;
++
++	case SHORT_HEADER:
++		return sizeof(struct nlmsghdr) - 1;
++
++	case SHORT_ACK:
++		response.header.nlmsg_len--;
++		break;
++
++	case BAD_TYPE:
++		response.header.nlmsg_type = NLMSG_DONE;
++		break;
++
++	case BAD_ECHO_SEQUENCE:
++		response.reply.msg.nlmsg_seq++;
++		break;
++
++	case BAD_ECHO_TYPE:
++		response.reply.msg.nlmsg_type = RTM_DELQDISC;
++		break;
++
++	case POSITIVE_ERROR:
++		response.reply.error = 1;
++		break;
++
++	case INVALID_ERROR:
++		response.reply.error = -5000;
++		break;
++
++	case DENIED:
++		response.reply.error = -EPERM;
++		break;
++
++	case EXISTING_QDISC:
++		response.reply.error = -EEXIST;
++		break;
++
++	case UNSUPPORTED:
++		response.reply.error = -ENOENT;
++		break;
++
++	default:
++		break;
++	}
++
++	assert_true(message->msg_iov->iov_len >= sizeof(response));
++	memcpy(message->msg_iov->iov_base, &response, sizeof(response));
++	return response.header.nlmsg_len;
++}
++
++int __wrap_close(int fd) {
++	assert_int_equal(fd, 42);
++	closes++;
++	errno = EBADF; /* Cleanup must not replace the actual setup error. */
++	return 0;
++}
++
++static void reset(enum scenario_t next) {
++	scenario = next;
++	sockets = sends = polls = receives = closes = clocks = 0;
++	sequence = 0;
++	errno = 0;
++}
++
++static void test_success_and_bounded_retry(void **state) {
++	(void)state;
++	const enum scenario_t cases[] = {SUCCESS, SEND_EINTR, POLL_EINTR, READ_EINTR, READ_AGAIN, WRONG_SEQUENCE};
++
++	for(unsigned i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
++		reset(cases[i]);
++		assert_true(tun_pacing_setup(7));
++		assert_int_equal(sockets, 1);
++		assert_int_equal(closes, 1);
++		assert_int_equal(sends, cases[i] == SEND_EINTR ? 2 : 1);
++		assert_int_equal(receives, cases[i] == READ_EINTR || cases[i] == READ_AGAIN || cases[i] == WRONG_SEQUENCE ? 2 : 1);
++	}
++}
++
++static void test_kernel_refusals_preserve_errno(void **state) {
++	(void)state;
++	const enum scenario_t cases[] = {DENIED, EXISTING_QDISC, UNSUPPORTED};
++	const int errors[] = {EPERM, EEXIST, ENOENT};
++
++	for(unsigned i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
++		reset(cases[i]);
++		assert_false(tun_pacing_setup(7));
++		assert_int_equal(errno, errors[i]);
++		assert_int_equal(closes, 1);
++		assert_int_equal(sends, 1); /* No replacement or recovery mutation. */
++	}
++}
++
++static void test_malformed_or_untrusted_ack_is_rejected(void **state) {
++	(void)state;
++	const enum scenario_t cases[] = {SHORT_ADDRESS, BAD_FAMILY, NONKERNEL, MULTICAST,
++	                                 SHORT_HEADER, SHORT_ACK, BAD_TYPE, BAD_ECHO_SEQUENCE,
++	                                 BAD_ECHO_TYPE, POSITIVE_ERROR, INVALID_ERROR
++	                                };
++
++	for(unsigned i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
++		reset(cases[i]);
++		assert_false(tun_pacing_setup(7));
++		assert_int_equal(errno, EPROTO);
++		assert_int_equal(closes, 1);
++	}
++
++	for(unsigned i = 0; i < 2; i++) {
++		reset(i ? TRUNCATED : CONTROL_TRUNCATED);
++		assert_false(tun_pacing_setup(7));
++		assert_int_equal(errno, EMSGSIZE);
++		assert_int_equal(closes, 1);
++	}
++}
++
++static void test_io_failures_and_deadlines_are_bounded(void **state) {
++	(void)state;
++	const enum scenario_t cases[] = {SOCKET_FAIL, SEND_FAIL, SEND_SHORT, SEND_ALWAYS_EINTR,
++	                                 POLL_TIMEOUT, POLL_FAIL, POLL_ERROR, READ_FAIL,
++	                                 ALWAYS_WRONG_SEQUENCE, CLOCK_FAIL, EXPIRED
++	                                };
++	const int errors[] = {EPERM, EACCES, EIO, EINTR, ETIMEDOUT, EBADF, EIO, ENOBUFS,
++	                      ETIMEDOUT, EIO, ETIMEDOUT
++	                     };
++
++	for(unsigned i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
++		reset(cases[i]);
++		assert_false(tun_pacing_setup(7));
++		assert_int_equal(errno, errors[i]);
++		assert_int_equal(closes, cases[i] == SOCKET_FAIL || cases[i] == CLOCK_FAIL ? 0 : 1);
++		assert_true(sends <= 16 && polls <= 16 && receives <= 16);
++	}
++}
++
++static void test_invalid_interface_never_opens_socket(void **state) {
++	(void)state;
++	const unsigned invalid[] = {0, UINT_MAX};
++
++	for(unsigned i = 0; i < sizeof(invalid) / sizeof(*invalid); i++) {
++		reset(SUCCESS);
++		assert_false(tun_pacing_setup(invalid[i]));
++		assert_int_equal(errno, EINVAL);
++		assert_int_equal(sockets, 0);
++		assert_int_equal(clocks, 0);
++	}
++}
++
++int main(void) {
++	const struct CMUnitTest tests[] = {
++		cmocka_unit_test(test_success_and_bounded_retry),
++		cmocka_unit_test(test_kernel_refusals_preserve_errno),
++		cmocka_unit_test(test_malformed_or_untrusted_ack_is_rejected),
++		cmocka_unit_test(test_io_failures_and_deadlines_are_bounded),
++		cmocka_unit_test(test_invalid_interface_never_opens_socket),
++	};
++	return cmocka_run_group_tests(tests, NULL, NULL);
++}

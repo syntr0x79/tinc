@@ -1,0 +1,135 @@
+diff --git a/test/benchmark/gateway_environment.py b/test/benchmark/gateway_environment.py
+index e6312b1c..d57d2214 100644
+--- a/test/benchmark/gateway_environment.py
++++ b/test/benchmark/gateway_environment.py
+@@ -28,6 +28,34 @@ def response(returncode=0, stdout="", stderr=""):
+ 
+ 
+ class GatewayPathTests(unittest.TestCase):
++    def test_default_and_split_daemon_paths_before_namespace_setup(self):
++        for gateway in (None, "/unused/gateway-tincd"):
++            args = SimpleNamespace(
++                cpu_affinity=None, ping_cpu=None, tinc="/unused/tinc",
++                tincd="/unused/client-tincd", gateway_tincd=gateway,
++                udp=False, bandwidth="0",
++            )
++            with self.subTest(gateway=gateway), patch.object(
++                benchmark.sys, "platform", "linux"
++            ), patch.object(
++                benchmark.os, "geteuid", return_value=0, create=True
++            ), patch.object(
++                benchmark.shutil, "which", return_value="/unused/tool"
++            ), patch.object(
++                benchmark.Path, "exists", return_value=True
++            ), patch.object(
++                benchmark, "measurement_environment",
++                return_value={"tools": {"iperf3": "iperf 3.18"}},
++            ) as environment, patch.object(
++                benchmark.uuid, "uuid4", side_effect=RuntimeError("namespace-sentinel")
++            ), patch.object(benchmark, "command") as command:
++                with self.assertRaisesRegex(RuntimeError, "namespace-sentinel"):
++                    benchmark.run(args)
++                environment.assert_called_once_with(
++                    "/unused/tinc", "/unused/client-tincd", gateway or "/unused/client-tincd"
++                )
++                command.assert_not_called()
++
+     def test_gateway_pmtu_feedback_requires_sent_and_received_icmp(self):
+         for ipv6 in (False, True):
+             incoming = "Icmp6InPktTooBigs" if ipv6 else "IcmpInDestUnreachs"
+diff --git a/test/network/gateway_benchmark.py b/test/network/gateway_benchmark.py
+index 23fc6a0e..f9ad31b1 100644
+--- a/test/network/gateway_benchmark.py
++++ b/test/network/gateway_benchmark.py
+@@ -48,6 +48,14 @@ def ns_command(namespace, *args, **kwargs):
+     return command("ip", "netns", "exec", namespace, *args, **kwargs)
+ 
+ 
++def namespace_inode(namespace):
++    """Identify the live namespace for kernel drop-trace attribution."""
++    try:
++        return os.stat("/var/run/netns/" + namespace).st_ino
++    except OSError as error:
++        raise RuntimeError(f"could not identify network namespace {namespace}: {error}") from error
++
++
+ def routing_statistics(namespace):
+     """Retain actual route, forwarding and firewall state with raw counters."""
+     queries = {
+@@ -189,7 +197,9 @@ def run(args):
+     if not Path("/dev/net/tun").exists():
+         raise RuntimeError("/dev/net/tun is required")
+     tinc, tincd = str(Path(args.tinc).resolve()), str(Path(args.tincd).resolve())
+-    environment = measurement_environment(tinc, tincd, tincd)
++    gateway_tincd = str(Path(args.gateway_tincd).resolve()) if args.gateway_tincd else tincd
++    daemon_executables = {"client": tincd, "gateway": gateway_tincd}
++    environment = measurement_environment(tinc, tincd, gateway_tincd)
+     guard = assess_iperf_version(environment["tools"].get("iperf3", ""), args.udp, args.bandwidth)
+     environment["iperf3_version_guard"] = guard
+     if not guard["parsed_version"] or tuple(guard["parsed_version"]) < (3, 18, 0):
+@@ -220,6 +230,10 @@ def run(args):
+                 command("ip", "netns", "add", ns)
+                 created_namespaces.append(ns)
+                 command("ip", "-n", ns, "link", "set", "lo", "up")
++            namespace_inodes = {
++                role: namespace_inode(ns)
++                for role, ns in zip(("client", "gateway", "external"), namespaces)
++            }
+             for interfaces, endpoints, addresses, bits in (
+                 (underlay_if, namespaces[:2], underlay, 30),
+                 (external_if, namespaces[1:], external, prefix),
+@@ -270,16 +284,17 @@ def run(args):
+             for index, directory in enumerate(directories):
+                 (directory / "hosts" / names[1 - index]).write_text(hosts[1 - index])
+             for index in (1, 0):
++                role = "gateway" if index else "client"
+                 log = (directories[index] / "daemon.log").open("w")
+                 log_handles.append(log)
+                 daemon = subprocess.Popen(cpu_command([
+-                    "ip", "netns", "exec", namespaces[index], tincd,
++                    "ip", "netns", "exec", namespaces[index], daemon_executables[role],
+                     "-c", str(directories[index]), "-D", "-d0",
+                     "--pidfile=" + str(directories[index] / "pid"),
+                 ], affinity[index] if affinity else None), stdout=log, stderr=log)
+                 processes.append(daemon)
+                 daemons.append(daemon)
+-                daemon_roles["gateway" if index else "client"] = daemon
++                daemon_roles[role] = daemon
+                 deadline = time.monotonic() + 10
+                 while "Ready" not in (directories[index] / "daemon.log").read_text():
+                     if daemon.poll() is not None or time.monotonic() > deadline:
+@@ -377,6 +392,7 @@ def run(args):
+                 "ip_version": 6 if args.ipv6 else 4,
+                 "nat": "none" if args.ipv6 else "IPv4 SNAT in gateway namespace",
+                 "topology": {"namespaces": dict(zip(("client", "gateway", "external"), namespaces)),
++                             "namespace_inodes": namespace_inodes,
+                              "underlay": underlay, "overlay": overlay, "external": external,
+                              "external_cidr": external_cidr, "overlay_cidr": overlay_cidr},
+                 "external_peer_proof": {"expected": expected_peer, "observed": peers,
+@@ -413,6 +429,18 @@ def run(args):
+                 "iperf_client_scheduler_at_start": client_scheduler,
+                 "process_scheduler_delta": {role: {key: value for key, value in counter_delta(scheduler_before[role], after).items() if key not in ("pid", "last_cpu")} for role, after in scheduler_after.items()},
+                 "environment": environment, "measurement_command": client + flags, "iperf": iperf,
++                "daemon_executables": daemon_executables,
++                "measurement_window": {
++                    "command_start_epoch_seconds": command_start["epoch_seconds"],
++                    "command_start_monotonic_seconds": command_start["monotonic_seconds"],
++                    "iperf_omit_seconds": 1,
++                    "requested_duration_seconds": args.seconds,
++                    "approximate_start_epoch_seconds": command_start["epoch_seconds"] + 1,
++                    "approximate_end_epoch_seconds": command_start["epoch_seconds"] + 1 + args.seconds,
++                    "approximate_start_monotonic_seconds": command_start["monotonic_seconds"] + 1,
++                    "approximate_end_monotonic_seconds": command_start["monotonic_seconds"] + 1 + args.seconds,
++                    "scope": "command spawn clock plus omit/requested duration; approximates the measured phase, not iperf's actual internal interval boundaries",
++                },
+             }
+             print(json.dumps(result, sort_keys=True))
+         except Exception:
+@@ -436,6 +464,7 @@ def parse_args():
+     parser = argparse.ArgumentParser(description=__doc__)
+     parser.add_argument("--tinc", required=True)
+     parser.add_argument("--tincd", required=True)
++    parser.add_argument("--gateway-tincd", help="optional gateway daemon executable; defaults to --tincd")
+     parser.add_argument("--seconds", type=int, default=10)
+     parser.add_argument("--mtu", type=int, default=1400)
+     parser.add_argument("--external-mtu", type=int, default=1500,

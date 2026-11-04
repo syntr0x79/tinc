@@ -261,8 +261,33 @@ int setup_listen_socket(const sockaddr_t *sa) {
 	return nfd;
 }
 
-static void set_udp_buffer(int nfd, int type, const char *name, int size, bool warnings) {
-	if(!size) {
+static bool read_udp_buffer(int nfd, int type, const char *name, int *actual, bool warnings) {
+	socklen_t optlen = sizeof(*actual);
+	*actual = -1;
+
+	if(getsockopt(nfd, SOL_SOCKET, type, (void *)actual, &optlen)) {
+		if(warnings) {
+			logger(DEBUG_ALWAYS, LOG_WARNING, "Can't read back UDP %s: %s", name, sockstrerror(sockerrno));
+		}
+	} else if(optlen != sizeof(*actual)) {
+		if(warnings) {
+			logger(DEBUG_ALWAYS, LOG_WARNING, "Can't read back UDP %s: unexpected returned optlen %d", name, (int)optlen);
+		}
+	} else if(*actual < 0) {
+		if(warnings) {
+			logger(DEBUG_ALWAYS, LOG_WARNING, "Can't read back UDP %s: unexpected returned size %d", name, *actual);
+		}
+	} else {
+		return true;
+	}
+
+	return false;
+}
+
+void configure_udp_buffer(int nfd, int type, const char *name, int size, bool warnings) {
+	/* Configuration validation rejects negative sizes; keep the internal helper
+	   harmless for them as well. Zero retains the operating system default. */
+	if(size <= 0) {
 		return;
 	}
 
@@ -271,20 +296,54 @@ static void set_udp_buffer(int nfd, int type, const char *name, int size, bool w
 		return;
 	}
 
-	if(!warnings) {
+	bool linux_receive = false;
+	int64_t expected = size;
+#ifdef HAVE_LINUX
+	linux_receive = type == SO_RCVBUF;
+
+	if(linux_receive) {
+		/* Linux reports twice the requested payload allowance for skb accounting,
+		   and caps the input at INT_MAX/2 before doubling it. */
+		expected = (int64_t)size * 2;
+
+		if(expected > INT_MAX - 1) {
+			expected = INT_MAX - 1;
+		}
+	}
+
+#endif
+
+	if(!warnings && !linux_receive) {
 		return;
 	}
 
-	// The system may cap the requested buffer size.
-	// Read back the value and check if it is now as requested.
-	int actual = -1;
-	socklen_t optlen = sizeof(actual);
+	int actual;
 
-	if(getsockopt(nfd, SOL_SOCKET, type, (void *)&actual, &optlen)) {
-		logger(DEBUG_ALWAYS, LOG_WARNING, "Can't read back UDP %s: %s", name, sockstrerror(sockerrno));
-	} else if(optlen != sizeof(actual)) {
-		logger(DEBUG_ALWAYS, LOG_WARNING, "Can't read back UDP %s: unexpected returned optlen %d", name, (int)optlen);
-	} else if(actual < size) {
+	if(!read_udp_buffer(nfd, type, name, &actual, warnings)) {
+		return;
+	}
+
+#if defined(HAVE_LINUX) && defined(SO_RCVBUFFORCE)
+
+	if(linux_receive && actual < expected) {
+		/* Honor the same configured allowance when this socket already has the
+		   required capability. Failure leaves the successful normal setting in
+		   place; no privilege request or per-packet retry is involved. */
+		if(!setsockopt(nfd, SOL_SOCKET, SO_RCVBUFFORCE, (void *)&size, sizeof(size)) &&
+		                !read_udp_buffer(nfd, type, name, &actual, warnings)) {
+			return;
+		}
+	}
+
+#endif
+
+	if(!warnings || actual >= expected) {
+		return;
+	}
+
+	if(linux_receive) {
+		logger(DEBUG_ALWAYS, LOG_WARNING, "Can't set UDP %s to %i (kernel accounting target %"PRId64"), the system set it to %i instead", name, size, expected, actual);
+	} else {
 		logger(DEBUG_ALWAYS, LOG_WARNING, "Can't set UDP %s to %i, the system set it to %i instead", name, size, actual);
 	}
 }
@@ -331,8 +390,8 @@ int setup_vpn_in_socket(const sockaddr_t *sa) {
 	setsockopt(nfd, SOL_SOCKET, SO_REUSEADDR, (void *)&option, sizeof(option));
 	setsockopt(nfd, SOL_SOCKET, SO_BROADCAST, (void *)&option, sizeof(option));
 
-	set_udp_buffer(nfd, SO_RCVBUF, "SO_RCVBUF", udp_rcvbuf, udp_rcvbuf_warnings);
-	set_udp_buffer(nfd, SO_SNDBUF, "SO_SNDBUF", udp_sndbuf, udp_sndbuf_warnings);
+	configure_udp_buffer(nfd, SO_RCVBUF, "SO_RCVBUF", udp_rcvbuf, udp_rcvbuf_warnings);
+	configure_udp_buffer(nfd, SO_SNDBUF, "SO_SNDBUF", udp_sndbuf, udp_sndbuf_warnings);
 
 #if defined(IPV6_V6ONLY)
 

@@ -28,7 +28,9 @@
 #include "../logger.h"
 #include "../names.h"
 #include "../route.h"
+#include "../utils.h"
 #include "../xalloc.h"
+#include "tun_napi.h"
 
 typedef enum device_type_t {
 	DEVICE_TYPE_TUN,
@@ -103,7 +105,13 @@ static bool setup_device(void) {
 		ifr.ifr_name[IFNAMSIZ - 1] = 0;
 	}
 
-	if(!ioctl(device_fd, TUNSETIFF, &ifr)) {
+	bool napi_requested = false, napi_enabled = false;
+	get_config_bool(lookup_config(&config_tree, "IffNapi"), &napi_requested);
+	int interface_status = napi_requested && device_type == DEVICE_TYPE_TUN
+	                       ? tun_napi_setup(device, &device_fd, &ifr, &napi_enabled)
+	                       : ioctl(device_fd, TUNSETIFF, &ifr);
+
+	if(!interface_status) {
 		strncpy(ifrname, ifr.ifr_name, IFNAMSIZ);
 		ifrname[IFNAMSIZ - 1] = 0;
 		free(iface);
@@ -114,6 +122,11 @@ static bool setup_device(void) {
 	}
 
 	logger(DEBUG_ALWAYS, LOG_INFO, "%s is a %s", device, device_info);
+
+	if(napi_requested && device_type == DEVICE_TYPE_TUN) {
+		logger(DEBUG_STATUS, LOG_INFO, "%s for %s",
+		       napi_enabled ? "Enabled TUN NAPI with 20 us GRO flush" : "Using ordinary TUN without NAPI", iface);
+	}
 
 	if(ifr.ifr_flags & IFF_TAP) {
 		struct ifreq ifr_mac = {0};
@@ -149,13 +162,20 @@ static bool read_packet(vpn_packet_t *packet) {
 		inlen = read(device_fd, DATA(packet) + 10, MTU - 10);
 
 		if(inlen <= 0) {
-			logger(DEBUG_ALWAYS, LOG_ERR, "Error while reading from %s %s: %s",
-			       device_info, device, strerror(errno));
+			const int read_errno = errno;
 
-			if(errno == EBADFD) {  /* File descriptor in bad state */
+			if(inlen < 0 && sockwouldblock(read_errno)) {
+				return false;
+			}
+
+			logger(DEBUG_ALWAYS, LOG_ERR, "Error while reading from %s %s: %s",
+			       device_info, device, strerror(read_errno));
+
+			if(read_errno == EBADFD) {  /* File descriptor in bad state */
 				event_exit();
 			}
 
+			errno = read_errno;
 			return false;
 		}
 
@@ -167,8 +187,15 @@ static bool read_packet(vpn_packet_t *packet) {
 		inlen = read(device_fd, DATA(packet), MTU);
 
 		if(inlen <= 0) {
+			const int read_errno = errno;
+
+			if(inlen < 0 && sockwouldblock(read_errno)) {
+				return false;
+			}
+
 			logger(DEBUG_ALWAYS, LOG_ERR, "Error while reading from %s %s: %s",
-			       device_info, device, strerror(errno));
+			       device_info, device, strerror(read_errno));
+			errno = read_errno;
 			return false;
 		}
 
@@ -222,4 +249,5 @@ const devops_t os_devops = {
 	.close = close_device,
 	.read = read_packet,
 	.write = write_packet,
+	.read_nonblocking = read_packet,
 };

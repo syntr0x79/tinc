@@ -47,6 +47,10 @@
 #include "keys.h"
 #include "sandbox.h"
 
+#ifdef HAVE_LINUX
+#include "linux/udp_gro.h"
+#endif
+
 #ifdef HAVE_MINIUPNPC
 #include "upnp.h"
 #endif
@@ -138,7 +142,6 @@ static bool read_invitation_key(void) {
 	return invitation_key;
 }
 
-#ifndef DISABLE_LEGACY
 static timeout_t keyexpire_timeout;
 
 static void keyexpire_handler(void *data) {
@@ -147,7 +150,6 @@ static void keyexpire_handler(void *data) {
 		keylifetime, jitter()
 	});
 }
-#endif
 
 void regenerate_key(void) {
 	logger(DEBUG_STATUS, LOG_INFO, "Expiring symmetric keys");
@@ -557,6 +559,11 @@ bool setup_myself_reloadable(void) {
 		keylifetime = 3600;
 	}
 
+	if(keylifetime < 1) {
+		logger(DEBUG_ALWAYS, LOG_ERR, "KeyExpire must be positive");
+		return false;
+	}
+
 	if(!get_config_bool(lookup_config(&config_tree, "AutoConnect"), &autoconnect)) {
 		autoconnect = true;
 	}
@@ -722,6 +729,9 @@ static bool add_listen_address(char *address, bool bindto) {
 		listen_socket_t *sock = &listen_socket[listen_sockets];
 		io_add(&sock->tcp, handle_new_meta_connection, sock, tcp_fd, IO_READ);
 		io_add(&sock->udp, handle_incoming_vpn_data, sock, udp_fd, IO_READ);
+#ifdef HAVE_LINUX
+		sock->udp_gro = udp_gro_enable(udp_fd);
+#endif
 
 		if(debug_level >= DEBUG_CONNECTIONS) {
 			int tcp_port = get_bound_port(tcp_fd);
@@ -922,6 +932,11 @@ static bool setup_myself(void) {
 			return false;
 		}
 
+		if((unsigned)replaywin_int > SPTPS_MAX_REPLAY_WINDOW) {
+			logger(DEBUG_ALWAYS, LOG_ERR, "ReplayWindow exceeds the safe SPTPS sequence window!");
+			return false;
+		}
+
 		replaywin = (unsigned)replaywin_int;
 		sptps_replaywin = replaywin;
 	}
@@ -950,10 +965,6 @@ static bool setup_myself(void) {
 	}
 
 	free(cipher);
-
-	timeout_add(&keyexpire_timeout, keyexpire_handler, &keyexpire_timeout, &(struct timeval) {
-		keylifetime, jitter()
-	});
 
 	/* Check if we want to use message authentication codes... */
 
@@ -987,6 +998,10 @@ static bool setup_myself(void) {
 
 	free(digest);
 #endif
+
+	timeout_add(&keyexpire_timeout, keyexpire_handler, &keyexpire_timeout, &(struct timeval) {
+		keylifetime, jitter()
+	});
 
 	/* Compression */
 	int incompression = 0;
@@ -1140,6 +1155,9 @@ static bool setup_myself(void) {
 
 			io_add(&listen_socket[i].tcp, (io_cb_t)handle_new_meta_connection, &listen_socket[i], tcp_fd, IO_READ);
 			io_add(&listen_socket[i].udp, (io_cb_t)handle_incoming_vpn_data, &listen_socket[i], udp_fd, IO_READ);
+#ifdef HAVE_LINUX
+			listen_socket[i].udp_gro = udp_gro_enable(udp_fd);
+#endif
 
 			if(debug_level >= DEBUG_CONNECTIONS) {
 				char *hostname = sockaddr2hostname(&sa);
@@ -1279,6 +1297,8 @@ bool setup_network(void) {
   close all open network connections
 */
 void close_network_connections(void) {
+	timeout_del(&keyexpire_timeout);
+
 	for(list_node_t *node = connection_list.head, *next; node; node = next) {
 		next = node->next;
 		connection_t *c = node->data;

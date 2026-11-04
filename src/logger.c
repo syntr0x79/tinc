@@ -220,17 +220,20 @@ static void real_logger(debug_t level, int priority, const char *message) {
 }
 
 void logger(debug_t level, int priority, const char *format, ...) {
-	va_list ap;
-	char message[1024] = "";
-
 	if(!should_log(level)) {
 		return;
 	}
 
+	va_list ap;
+	char message[1024];
 	va_start(ap, format);
 	int len = vsnprintf(message, sizeof(message), format, ap);
 	message[sizeof(message) - 1] = 0;
 	va_end(ap);
+
+	if(len < 0) {
+		message[0] = 0;
+	}
 
 	if(len > 0 && (size_t)len < sizeof(message) - 1 && message[len - 1] == '\n') {
 		message[len - 1] = 0;

@@ -29,14 +29,16 @@
 # define strsignal(p) ""
 #endif
 
-#if _____LP64_____
-#define SUBNET_HASH_SIZE 0x10000
-#else
-#define SUBNET_HASH_SIZE 0x1000
-#endif
-
 /* Other functions */
 
 #include "dropin.h"
+
+#ifdef ENABLE_SOCKET_GUARD
+#ifdef HAVE_WINDOWS
+#include "client/socket_guard_windows.h"
+#else
+#include "client/socket_guard.h"
+#endif
+#endif
 
 #endif

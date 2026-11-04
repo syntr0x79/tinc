@@ -204,13 +204,15 @@ void subnet_add(node_t *n, subnet_t *subnet) {
 }
 
 void subnet_del(node_t *n, subnet_t *subnet) {
+	/* The global tree owns the subnet and frees it when deleting its node.
+	   Invalidate cached pointers while the subnet's type and address are valid. */
+	subnet_cache_flush(subnet);
+
 	if(n) {
 		splay_delete(&n->subnet_tree, subnet);
 	}
 
 	splay_delete(&subnet_tree, subnet);
-
-	subnet_cache_flush(subnet);
 }
 
 /* Subnet lookup routines */

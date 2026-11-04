@@ -1,0 +1,456 @@
+{
+  "date": "2026-11-04",
+  "environment": {
+    "os": "Debian bookworm Linux aarch64 in Docker Desktop VM",
+    "compiler": "GCC 12.2 -O3",
+    "crypto": "SPTPS only",
+    "compression": false,
+    "tun_mtu": 1400,
+    "underlay_mtu": 1500,
+    "iperf3_seconds": 5,
+    "iperf3_omit_seconds": 1,
+    "warm_up_seconds": 2,
+    "comparison_order": "before/after; after/before; before/after",
+    "before": "previous fork with four-block ChaCha SIMD",
+    "after": "bounded device draining + 64-bit Poly1305 + NEON rotations + suppressed-log fix"
+  },
+  "binaries": {
+    "before_sha256": "cb2d896790297a37f1a612042e82a45cf61090817c06a1f78d3e9309bd639e8e",
+    "after_sha256": "a1b01af1b7edd4161b3d8f515730aa4371628315008c48cd3b981b3ce4ce77d1"
+  },
+  "tun_tcp": [
+    {
+      "direction": "forward",
+      "variant": "before",
+      "run": 1,
+      "received_gbps": 1.320637684184472,
+      "retransmits": 146,
+      "cpu_cores_two_daemons": 1.1472,
+      "wall_seconds": 6.006,
+      "peer_state": [
+        {
+          "minmtu": 1439,
+          "pmtu": 1439,
+          "udp_confirmed": true
+        },
+        {
+          "minmtu": 1439,
+          "pmtu": 1439,
+          "udp_confirmed": true
+        }
+      ]
+    },
+    {
+      "direction": "forward",
+      "variant": "before",
+      "run": 2,
+      "received_gbps": 1.2998793512499243,
+      "retransmits": 164,
+      "cpu_cores_two_daemons": 1.1439,
+      "wall_seconds": 6.006,
+      "peer_state": [
+        {
+          "minmtu": 1439,
+          "pmtu": 1439,
+          "udp_confirmed": true
+        },
+        {
+          "minmtu": 1439,
+          "pmtu": 1439,
+          "udp_confirmed": true
+        }
+      ]
+    },
+    {
+      "direction": "forward",
+      "variant": "before",
+      "run": 3,
+      "received_gbps": 1.2826477303267254,
+      "retransmits": 178,
+      "cpu_cores_two_daemons": 1.1307,
+      "wall_seconds": 6.005,
+      "peer_state": [
+        {
+          "minmtu": 1439,
+          "pmtu": 1439,
+          "udp_confirmed": true
+        },
+        {
+          "minmtu": 1439,
+          "pmtu": 1439,
+          "udp_confirmed": true
+        }
+      ]
+    },
+    {
+      "direction": "forward",
+      "variant": "after",
+      "run": 1,
+      "received_gbps": 2.103926493008298,
+      "retransmits": 303,
+      "cpu_cores_two_daemons": 1.6202,
+      "wall_seconds": 6.0114,
+      "peer_state": [
+        {
+          "minmtu": 1439,
+          "pmtu": 1439,
+          "udp_confirmed": true
+        },
+        {
+          "minmtu": 1439,
+          "pmtu": 1439,
+          "udp_confirmed": true
+        }
+      ]
+    },
+    {
+      "direction": "forward",
+      "variant": "after",
+      "run": 2,
+      "received_gbps": 2.4756449282186725,
+      "retransmits": 324,
+      "cpu_cores_two_daemons": 1.8335,
+      "wall_seconds": 6.0048,
+      "peer_state": [
+        {
+          "minmtu": 1439,
+          "pmtu": 1439,
+          "udp_confirmed": true
+        },
+        {
+          "minmtu": 1439,
+          "pmtu": 1439,
+          "udp_confirmed": true
+        }
+      ]
+    },
+    {
+      "direction": "forward",
+      "variant": "after",
+      "run": 3,
+      "received_gbps": 2.5061073905890914,
+      "retransmits": 310,
+      "cpu_cores_two_daemons": 1.8603,
+      "wall_seconds": 6.0042,
+      "peer_state": [
+        {
+          "minmtu": 1439,
+          "pmtu": 1439,
+          "udp_confirmed": true
+        },
+        {
+          "minmtu": 1439,
+          "pmtu": 1439,
+          "udp_confirmed": true
+        }
+      ]
+    },
+    {
+      "direction": "reverse",
+      "variant": "before",
+      "run": 1,
+      "received_gbps": 1.2672876714958765,
+      "retransmits": 186,
+      "cpu_cores_two_daemons": 1.134,
+      "wall_seconds": 6.0055,
+      "peer_state": [
+        {
+          "minmtu": 1439,
+          "pmtu": 1439,
+          "udp_confirmed": true
+        },
+        {
+          "minmtu": 1439,
+          "pmtu": 1439,
+          "udp_confirmed": true
+        }
+      ]
+    },
+    {
+      "direction": "reverse",
+      "variant": "before",
+      "run": 2,
+      "received_gbps": 1.267532431874583,
+      "retransmits": 173,
+      "cpu_cores_two_daemons": 1.154,
+      "wall_seconds": 6.0054,
+      "peer_state": [
+        {
+          "minmtu": 1439,
+          "pmtu": 1439,
+          "udp_confirmed": true
+        },
+        {
+          "minmtu": 1439,
+          "pmtu": 1439,
+          "udp_confirmed": true
+        }
+      ]
+    },
+    {
+      "direction": "reverse",
+      "variant": "before",
+      "run": 3,
+      "received_gbps": 1.2661786136643955,
+      "retransmits": 189,
+      "cpu_cores_two_daemons": 1.1349,
+      "wall_seconds": 6.0095,
+      "peer_state": [
+        {
+          "minmtu": 1439,
+          "pmtu": 1439,
+          "udp_confirmed": true
+        },
+        {
+          "minmtu": 1439,
+          "pmtu": 1439,
+          "udp_confirmed": true
+        }
+      ]
+    },
+    {
+      "direction": "reverse",
+      "variant": "after",
+      "run": 1,
+      "received_gbps": 2.562888155332893,
+      "retransmits": 181,
+      "cpu_cores_two_daemons": 1.877,
+      "wall_seconds": 6.0043,
+      "peer_state": [
+        {
+          "minmtu": 1439,
+          "pmtu": 1439,
+          "udp_confirmed": true
+        },
+        {
+          "minmtu": 1439,
+          "pmtu": 1439,
+          "udp_confirmed": true
+        }
+      ]
+    },
+    {
+      "direction": "reverse",
+      "variant": "after",
+      "run": 2,
+      "received_gbps": 2.5488354576354575,
+      "retransmits": 169,
+      "cpu_cores_two_daemons": 1.8869,
+      "wall_seconds": 6.0045,
+      "peer_state": [
+        {
+          "minmtu": 1439,
+          "pmtu": 1439,
+          "udp_confirmed": true
+        },
+        {
+          "minmtu": 1439,
+          "pmtu": 1439,
+          "udp_confirmed": true
+        }
+      ]
+    },
+    {
+      "direction": "reverse",
+      "variant": "after",
+      "run": 3,
+      "received_gbps": 2.291454738474117,
+      "retransmits": 211,
+      "cpu_cores_two_daemons": 1.7771,
+      "wall_seconds": 6.0042,
+      "peer_state": [
+        {
+          "minmtu": 1439,
+          "pmtu": 1439,
+          "udp_confirmed": true
+        },
+        {
+          "minmtu": 1439,
+          "pmtu": 1439,
+          "udp_confirmed": true
+        }
+      ]
+    }
+  ],
+  "packet_fd": [
+    {
+      "variant": "before",
+      "run": 1,
+      "active_seconds": 5.0,
+      "delivered_mbps": 2648.34,
+      "drain_seconds": 0.500604,
+      "duplicates": 0,
+      "elapsed_seconds": 5.500604,
+      "foreign_packets": 0,
+      "loss_percent": 0.863,
+      "mode": "udp",
+      "packet_bytes": 1400,
+      "received": 1182390,
+      "received_during_active": 1182294,
+      "received_during_drain": 96,
+      "seconds": 5.0,
+      "sent": 1192682,
+      "tincd_cpu_cores": 1.773,
+      "tincd_cpu_seconds": 9.76,
+      "tincd_cpu_wall_seconds": 5.503354
+    },
+    {
+      "variant": "before",
+      "run": 2,
+      "active_seconds": 5.0,
+      "delivered_mbps": 2741.09,
+      "drain_seconds": 0.501305,
+      "duplicates": 0,
+      "elapsed_seconds": 5.501305,
+      "foreign_packets": 0,
+      "loss_percent": 0.056,
+      "mode": "udp",
+      "packet_bytes": 1400,
+      "received": 1223799,
+      "received_during_active": 1223701,
+      "received_during_drain": 98,
+      "seconds": 5.0,
+      "sent": 1224488,
+      "tincd_cpu_cores": 1.816,
+      "tincd_cpu_seconds": 10.0,
+      "tincd_cpu_wall_seconds": 5.506787
+    },
+    {
+      "variant": "before",
+      "run": 3,
+      "active_seconds": 5.0,
+      "delivered_mbps": 2539.09,
+      "drain_seconds": 0.501069,
+      "duplicates": 0,
+      "elapsed_seconds": 5.501069,
+      "foreign_packets": 0,
+      "loss_percent": 2.546,
+      "mode": "udp",
+      "packet_bytes": 1400,
+      "received": 1133620,
+      "received_during_active": 1133523,
+      "received_during_drain": 97,
+      "seconds": 5.0,
+      "sent": 1163238,
+      "tincd_cpu_cores": 1.714,
+      "tincd_cpu_seconds": 9.44,
+      "tincd_cpu_wall_seconds": 5.506954
+    },
+    {
+      "variant": "after",
+      "run": 1,
+      "active_seconds": 5.0,
+      "delivered_mbps": 3333.7,
+      "drain_seconds": 0.500876,
+      "duplicates": 0,
+      "elapsed_seconds": 5.500876,
+      "foreign_packets": 0,
+      "loss_percent": 0.547,
+      "mode": "udp",
+      "packet_bytes": 1400,
+      "received": 1488357,
+      "received_during_active": 1488260,
+      "received_during_drain": 97,
+      "seconds": 5.0,
+      "sent": 1496550,
+      "tincd_cpu_cores": 1.797,
+      "tincd_cpu_seconds": 9.89,
+      "tincd_cpu_wall_seconds": 5.503718
+    },
+    {
+      "variant": "after",
+      "run": 2,
+      "active_seconds": 5.0,
+      "delivered_mbps": 3367.79,
+      "drain_seconds": 0.500384,
+      "duplicates": 0,
+      "elapsed_seconds": 5.500384,
+      "foreign_packets": 0,
+      "loss_percent": 0.547,
+      "mode": "udp",
+      "packet_bytes": 1400,
+      "received": 1503574,
+      "received_during_active": 1503476,
+      "received_during_drain": 98,
+      "seconds": 5.0,
+      "sent": 1511842,
+      "tincd_cpu_cores": 1.801,
+      "tincd_cpu_seconds": 9.91,
+      "tincd_cpu_wall_seconds": 5.502995
+    },
+    {
+      "variant": "after",
+      "run": 3,
+      "active_seconds": 5.0,
+      "delivered_mbps": 3198.08,
+      "drain_seconds": 0.500106,
+      "duplicates": 0,
+      "elapsed_seconds": 5.500106,
+      "foreign_packets": 0,
+      "loss_percent": 1.271,
+      "mode": "udp",
+      "packet_bytes": 1400,
+      "received": 1427811,
+      "received_during_active": 1427714,
+      "received_during_drain": 97,
+      "seconds": 5.0,
+      "sent": 1446195,
+      "tincd_cpu_cores": 1.766,
+      "tincd_cpu_seconds": 9.73,
+      "tincd_cpu_wall_seconds": 5.508733
+    }
+  ],
+  "validation": {
+    "linux_aarch64": {
+      "success": 48,
+      "expected_failures": 2,
+      "skipped": 4,
+      "unexpected_failures": 0
+    },
+    "linux_x86_64_emulated": {
+      "success": 20,
+      "expected_failures": 2,
+      "unexpected_failures": 0
+    },
+    "address_undefined_sanitizers": {
+      "optimized": 6,
+      "scalar_fallback": 6,
+      "unexpected_failures": 0
+    },
+    "supervised_client": {
+      "success": 4,
+      "unexpected_failures": 0
+    }
+  },
+  "mixed-tun": {
+    "received_mbps": 1242.726304877427,
+    "peer_state_after": [
+      {
+        "minmtu": 1439,
+        "pmtu": 1439,
+        "udp_confirmed": true
+      },
+      {
+        "minmtu": 1439,
+        "pmtu": 1439,
+        "udp_confirmed": true
+      }
+    ]
+  },
+  "paced-tun-udp": {
+    "received_mbps": 995.4896999976006,
+    "peer_state_after": [
+      {
+        "minmtu": 1439,
+        "pmtu": 1439,
+        "udp_confirmed": true
+      },
+      {
+        "minmtu": 1439,
+        "pmtu": 1439,
+        "udp_confirmed": true
+      }
+    ],
+    "lost_percent": 0.46624
+  }
+}

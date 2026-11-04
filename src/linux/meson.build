@@ -3,11 +3,15 @@ check_headers += [
   'netpacket/packet.h',
 ]
 
-check_functions += 'recvmmsg'
+check_functions += ['recvmmsg', 'sendmmsg']
 
 src_tincd += files(
   'device.c',
   'event.c',
+  'udp_queue.c',
+  'udp_gro.c',
+  'tun_napi.c',
+  'tun_pacing.c',
 )
 
 dep_libsystemd = dependency('libsystemd', required: opt_systemd)

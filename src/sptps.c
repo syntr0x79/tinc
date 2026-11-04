@@ -84,6 +84,11 @@ static bool error(sptps_t *s, int s_errno, const char *format, ...) {
 	return false;
 }
 
+static bool receive_failure(sptps_t *s, sptps_receive_error_t cause, int s_errno, const char *message) {
+	s->receive_error = cause;
+	return error(s, s_errno, "%s", message);
+}
+
 static void warning(sptps_t *s, const char *format, ...) ATTR_FORMAT(printf, 2, 3);
 static void warning(sptps_t *s, const char *format, ...) {
 	va_list ap;
@@ -131,6 +136,16 @@ static bool send_record_priv_datagram(sptps_t *s, uint8_t type, const void *data
 }
 // Send a record (private version, accepts all record types, handles encryption and authentication).
 static bool send_record_priv(sptps_t *s, uint8_t type, const void *data, uint16_t len) {
+	/* Every encrypted record consumes a nonce, including KEX/SIG/ACK records
+	   and records whose send callback fails. Never retry a consumed nonce. */
+	if(s->outstate) {
+		if(s->outrecords >= SPTPS_KEY_RECORDS_LIMIT) {
+			return error(s, EOVERFLOW, "Outgoing SPTPS key record limit reached");
+		}
+
+		s->outrecords++;
+	}
+
 	if(s->datagram) {
 		return send_record_priv_datagram(s, type, data, len);
 	}
@@ -155,6 +170,33 @@ static bool send_record_priv(sptps_t *s, uint8_t type, const void *data, uint16_
 	}
 }
 
+static bool maybe_rekey(sptps_t *s) {
+	if(s->outstate && s->state == SPTPS_SECONDARY_KEX &&
+	                (s->outrecords >= SPTPS_REKEY_RECORDS || s->inrecords >= SPTPS_REKEY_RECORDS)) {
+		return sptps_force_kex(s);
+	}
+
+	return true;
+}
+
+static bool receive_key_budget(sptps_t *s, uint32_t seqno) {
+	/* Account for lost records as well as delivered ones. The unsigned
+	   distance remains valid when wire sequence numbers wrap across keys. */
+	uint32_t offset = seqno - s->inkeyseqno;
+
+	if(offset >= SPTPS_KEY_RECORDS_LIMIT) {
+		return receive_failure(s, SPTPS_RECEIVE_KEY_EXHAUSTED, EOVERFLOW, "Incoming SPTPS key record limit reached");
+	}
+
+	uint32_t used = offset + 1;
+
+	if(used > s->inrecords) {
+		s->inrecords = used;
+	}
+
+	return true;
+}
+
 // Send an application record.
 bool sptps_send_record(sptps_t *s, uint8_t type, const void *data, uint16_t len) {
 	// Sanity checks: application cannot send data before handshake is finished,
@@ -165,6 +207,15 @@ bool sptps_send_record(sptps_t *s, uint8_t type, const void *data, uint16_t len)
 
 	if(type >= SPTPS_HANDSHAKE) {
 		return error(s, EINVAL, "Invalid application record type");
+	}
+
+	if(!maybe_rekey(s)) {
+		return false;
+	}
+
+	/* The send callback used by rekeying may re-enter or stop the session. */
+	if(!s->outstate) {
+		return error(s, EINVAL, "Session stopped while replacing its key");
 	}
 
 	return send_record_priv(s, type, data, len);
@@ -287,6 +338,8 @@ static bool receive_ack(sptps_t *s, const uint8_t *data, uint16_t len) {
 	free_sptps_key(s->key);
 	s->key = NULL;
 	s->instate = true;
+	s->inkeyseqno = s->inseqno;
+	s->inrecords = 0;
 
 	return true;
 }
@@ -374,6 +427,8 @@ static bool receive_sig(sptps_t *s, const uint8_t *data, uint16_t len) {
 		return error(s, EINVAL, "Failed to set key");
 	}
 
+	s->outrecords = 0;
+
 	return true;
 }
 
@@ -449,56 +504,87 @@ static bool receive_handshake(sptps_t *s, const uint8_t *data, uint16_t len) {
 }
 
 static bool sptps_check_seqno(sptps_t *s, uint32_t seqno, bool update_state) {
-	// Replay protection using a sliding window of configurable size.
-	// s->inseqno is expected sequence number
-	// seqno is received sequence number
-	// s->late[] is a circular buffer, a 1 bit means a packet has not been received yet
-	// The circular buffer contains bits for sequence numbers from s->inseqno - s->replaywin * 8 to (but excluding) s->inseqno.
+	/* Serial-number order is modular. Differences below half the wire range
+	   are forward, including UINT32_MAX -> 0. The bitmap head follows logical
+	   progress, not seqno % window, which aliases at wrap for non-power sizes. */
+	uint32_t forward = seqno - s->inseqno;
+	bool ahead = forward < SPTPS_KEY_RECORDS_LIMIT;
+	uint32_t slot = s->replayhead;
+
 	if(s->replaywin) {
-		if(seqno != s->inseqno) {
-			if(seqno >= s->inseqno + s->replaywin * 8) {
-				// Prevent packets that jump far ahead of the queue from causing many others to be dropped.
-				bool farfuture = s->farfuture < s->replaywin >> 2;
+		uint32_t width = s->replaywin * 8;
 
+		if(ahead) {
+			if(forward >= width) {
 				if(update_state) {
-					s->farfuture++;
-				}
-
-				if(farfuture) {
-					return update_state ? error(s, EIO, "Packet is %d seqs in the future, dropped (%u)\n", seqno - s->inseqno, s->farfuture) : false;
-				}
-
-				// Unless we have seen lots of them, in which case we consider the others lost.
-				if(update_state) {
-					warning(s, "Lost %d packets\n", seqno - s->inseqno);
-				}
-
-				if(update_state) {
-					// Mark all packets in the replay window as being late.
+					/* The caller has verified the MAC and per-key budget. The
+					   new window contains only missing records, so advance on
+					   this first authentic record without discarding traffic or
+					   forcing the application to replace a healthy session. */
+					warning(s, "Lost %u packets", forward);
 					memset(s->late, 255, s->replaywin);
 				}
-			} else if(seqno < s->inseqno) {
-				// If the sequence number is farther in the past than the bitmap goes, or if the packet was already received, drop it.
-				if((s->inseqno >= s->replaywin * 8 && seqno < s->inseqno - s->replaywin * 8) || !(s->late[(seqno / 8) % s->replaywin] & (1 << seqno % 8))) {
-					return update_state ? error(s, EIO, "Received late or replayed packet, seqno %d, last received %d\n", seqno, s->inseqno) : false;
-				}
 			} else if(update_state) {
-				// We missed some packets. Mark them in the bitmap as being late.
-				for(uint32_t i = s->inseqno; i < seqno; i++) {
-					s->late[(i / 8) % s->replaywin] |= 1 << i % 8;
+				uint32_t pending = s->replayhead;
+
+				for(uint32_t i = 0; i < forward; i++) {
+					s->late[pending / 8] |= (uint8_t)(1U << (pending % 8));
+
+					if(++pending == width) {
+						pending = 0;
+					}
 				}
+			}
+
+			if(forward >= width) {
+				slot = (s->replayhead + forward) % width;
+			} else {
+				slot = s->replayhead + forward;
+
+				if(slot >= width) {
+					slot -= width;
+				}
+			}
+		} else {
+			uint32_t behind = s->inseqno - seqno;
+
+			if(behind > width) {
+				if(!update_state) {
+					return false;
+				}
+
+				s->receive_error = SPTPS_RECEIVE_REPLAY;
+				return error(s, EIO, "Received too-old packet, seqno %u, expected %u", seqno, s->inseqno);
+			}
+
+			slot = s->replayhead + width - behind;
+
+			if(slot >= width) {
+				slot -= width;
+			}
+
+			if(!(s->late[slot / 8] & (uint8_t)(1U << (slot % 8)))) {
+				if(!update_state) {
+					return false;
+				}
+
+				s->receive_error = SPTPS_RECEIVE_REPLAY;
+				return error(s, EIO, "Received replayed packet, seqno %u, expected %u", seqno, s->inseqno);
 			}
 		}
 
 		if(update_state) {
-			// Mark the current packet as not being late.
-			s->late[(seqno / 8) % s->replaywin] &= ~(1 << seqno % 8);
+			s->late[slot / 8] &= (uint8_t)~(1U << (slot % 8));
 			s->farfuture = 0;
+
+			if(ahead) {
+				s->replayhead = slot + 1 == width ? 0 : slot + 1;
+			}
 		}
 	}
 
 	if(update_state) {
-		if(seqno >= s->inseqno) {
+		if(ahead) {
 			s->inseqno = seqno + 1;
 		}
 
@@ -523,19 +609,21 @@ bool sptps_verify_datagram(sptps_t *s, const void *vdata, size_t len) {
 	memcpy(&seqno, data, 4);
 	seqno = ntohl(seqno);
 
-	if(!sptps_check_seqno(s, seqno, false)) {
+	/* This is source identification, not record acceptance. An authenticated
+	   future packet must reach the receive path to advance its replay window
+	   after a UDP outage. Keep rejecting old/replayed
+	   records here, and never mutate replay state before authentication. */
+	if((uint32_t)(seqno - s->inseqno) >= SPTPS_KEY_RECORDS_LIMIT && !sptps_check_seqno(s, seqno, false)) {
 		return false;
 	}
 
-	uint8_t *buffer = alloca(len);
-	size_t outlen;
-	return chacha_poly1305_decrypt(s->incipher, seqno, data + 4, len - 4, buffer, &outlen);
+	return chacha_poly1305_decrypt(s->incipher, seqno, data + 4, len - 4, NULL, NULL);
 }
 
 // Receive incoming data, datagram version.
 static bool sptps_receive_data_datagram(sptps_t *s, const uint8_t *data, size_t len) {
 	if(len < (s->instate ? 21 : 5)) {
-		return error(s, EIO, "Received short packet");
+		return receive_failure(s, SPTPS_RECEIVE_UNAUTHENTICATED, EIO, "Received short packet");
 	}
 
 	uint32_t seqno;
@@ -558,7 +646,13 @@ static bool sptps_receive_data_datagram(sptps_t *s, const uint8_t *data, size_t 
 			return error(s, EIO, "Application record received before handshake finished");
 		}
 
-		return receive_handshake(s, data, len);
+		bool success = receive_handshake(s, data, len);
+
+		if(!success) {
+			s->receive_error = SPTPS_RECEIVE_OTHER;
+		}
+
+		return success;
 	}
 
 	// Decrypt
@@ -567,7 +661,11 @@ static bool sptps_receive_data_datagram(sptps_t *s, const uint8_t *data, size_t 
 	size_t outlen;
 
 	if(!chacha_poly1305_decrypt(s->incipher, seqno, data, len, buffer, &outlen)) {
-		return error(s, EIO, "Failed to decrypt and verify packet");
+		return receive_failure(s, SPTPS_RECEIVE_UNAUTHENTICATED, EIO, "Failed to decrypt and verify packet");
+	}
+
+	if(!receive_key_budget(s, seqno)) {
+		return false;
 	}
 
 	if(!sptps_check_seqno(s, seqno, true)) {
@@ -589,31 +687,30 @@ static bool sptps_receive_data_datagram(sptps_t *s, const uint8_t *data, size_t 
 		}
 
 		if(!s->receive_record(s->handle, type, data, len)) {
+			s->receive_error = SPTPS_RECEIVE_OTHER;
 			return false;
 		}
 	} else if(type == SPTPS_HANDSHAKE) {
 		if(!receive_handshake(s, data, len)) {
+			s->receive_error = SPTPS_RECEIVE_OTHER;
 			return false;
 		}
 	} else {
 		return error(s, EIO, "Invalid record type %d", type);
 	}
 
+	if(!maybe_rekey(s)) {
+		s->receive_error = SPTPS_RECEIVE_OTHER;
+		return false;
+	}
+
 	return true;
 }
 
 // Receive incoming data. Check if it contains a complete record, if so, handle it.
-size_t sptps_receive_data(sptps_t *s, const void *vdata, size_t len) {
+static size_t sptps_receive_data_stream(sptps_t *s, const void *vdata, size_t len) {
 	const uint8_t *data = vdata;
 	size_t total_read = 0;
-
-	if(!s->state) {
-		return error(s, EIO, "Invalid session state zero");
-	}
-
-	if(s->datagram) {
-		return sptps_receive_data_datagram(s, data, len) ? len : false;
-	}
 
 	// First read the 2 length bytes.
 	if(s->buflen < 2) {
@@ -673,14 +770,20 @@ size_t sptps_receive_data(sptps_t *s, const void *vdata, size_t len) {
 
 	// Update sequence number.
 
-	uint32_t seqno = s->inseqno++;
+	uint32_t seqno = s->inseqno;
 
 	// Check HMAC and decrypt.
 	if(s->instate) {
 		if(!chacha_poly1305_decrypt(s->incipher, seqno, s->inbuf + 2UL, s->reclen + 17UL, s->inbuf + 2UL, NULL)) {
-			return error(s, EINVAL, "Failed to decrypt and verify record");
+			return receive_failure(s, SPTPS_RECEIVE_UNAUTHENTICATED, EINVAL, "Failed to decrypt and verify record");
+		}
+
+		if(!receive_key_budget(s, seqno)) {
+			return false;
 		}
 	}
+
+	s->inseqno = seqno + 1;
 
 	// Append a NULL byte for safety.
 	s->inbuf[s->reclen + 3UL] = 0;
@@ -693,10 +796,12 @@ size_t sptps_receive_data(sptps_t *s, const void *vdata, size_t len) {
 		}
 
 		if(!s->receive_record(s->handle, type, s->inbuf + 3, s->reclen)) {
+			s->receive_error = SPTPS_RECEIVE_OTHER;
 			return false;
 		}
 	} else if(type == SPTPS_HANDSHAKE) {
 		if(!receive_handshake(s, s->inbuf + 3, s->reclen)) {
+			s->receive_error = SPTPS_RECEIVE_OTHER;
 			return false;
 		}
 	} else {
@@ -705,7 +810,32 @@ size_t sptps_receive_data(sptps_t *s, const void *vdata, size_t len) {
 
 	s->buflen = 0;
 
+	/* Rekey sends must happen after the completed stream record is released;
+	   a synchronous callback may immediately feed another record back. */
+	if(!maybe_rekey(s)) {
+		s->receive_error = SPTPS_RECEIVE_OTHER;
+		return false;
+	}
+
 	return total_read;
+}
+
+size_t sptps_receive_data(sptps_t *s, const void *data, size_t len) {
+	s->receive_error = SPTPS_RECEIVE_NONE;
+
+	if(!s->state) {
+		return receive_failure(s, SPTPS_RECEIVE_OTHER, EIO, "Invalid session state zero");
+	}
+
+	size_t received = s->datagram ? (sptps_receive_data_datagram(s, data, len) ? len : 0) : sptps_receive_data_stream(s, data, len);
+
+	if(received) {
+		s->receive_error = SPTPS_RECEIVE_NONE;
+	} else if(len && s->receive_error == SPTPS_RECEIVE_NONE) {
+		s->receive_error = SPTPS_RECEIVE_OTHER;
+	}
+
+	return received;
 }
 
 // Start a SPTPS session.
@@ -719,6 +849,10 @@ bool sptps_start(sptps_t *s, void *handle, bool initiator, bool datagram, ecdsa_
 	s->mykey = mykey;
 	s->hiskey = hiskey;
 	s->replaywin = sptps_replaywin;
+
+	if(s->replaywin > SPTPS_MAX_REPLAY_WINDOW) {
+		return error(s, EINVAL, "Replay window exceeds serial-number half range");
+	}
 
 	if(s->replaywin) {
 		s->late = malloc(s->replaywin);

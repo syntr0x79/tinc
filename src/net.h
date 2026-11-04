@@ -112,6 +112,7 @@ typedef struct listen_socket_t {
 	io_t udp;
 	sockaddr_t sa;
 	bool bindto;
+	bool udp_gro;
 	int priority;
 } listen_socket_t;
 
@@ -193,6 +194,8 @@ extern void handle_new_meta_connection(void *data, int flags);
 extern void handle_new_unix_connection(void *data, int flags);
 extern int setup_listen_socket(const sockaddr_t *sa);
 extern int setup_vpn_in_socket(const sockaddr_t *sa);
+/* Best-effort socket-local UDP allowance; zero preserves the system default. */
+extern void configure_udp_buffer(int fd, int type, const char *name, int size, bool warnings);
 extern bool send_sptps_data(struct node_t *to, struct node_t *from, int type, const void *data, size_t len);
 extern bool receive_sptps_record(void *handle, uint8_t type, const void *data, uint16_t len);
 extern void send_packet(struct node_t *n, vpn_packet_t *packet);

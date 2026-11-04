@@ -28,6 +28,7 @@
 #include "xalloc.h"
 #include "sandbox.h"
 
+#ifndef DISABLE_CLIENT_HOOKS
 #ifdef HAVE_PUTENV
 static void unputenv(const char *p) {
 	const char *e = strchr(p, '=');
@@ -68,6 +69,7 @@ static void unputenv(const char *p) {
 #else
 static void putenv(const char *p) {}
 static void unputenv(const char *p) {}
+#endif
 #endif
 
 static const int min_env_size = 10;
@@ -142,6 +144,12 @@ void environment_exit(environment_t *env) {
 }
 
 bool execute_script(const char *name, environment_t *env) {
+#ifdef DISABLE_CLIENT_HOOKS
+	(void)name;
+	(void)env;
+	return true;
+#else
+
 	if(!sandbox_can(START_PROCESSES, RIGHT_NOW)) {
 		return false;
 	}
@@ -252,4 +260,5 @@ bool execute_script(const char *name, environment_t *env) {
 	}
 
 	return true;
+#endif
 }
