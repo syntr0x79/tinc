@@ -301,6 +301,10 @@ static void check_reachability(void) {
 				// Speed up UDP probing by sending our key.
 				if(!n->status.sptps) {
 					send_ans_key(n);
+				} else if(!((myself->options | n->options) & OPTION_TCPONLY) && strcmp(myself->name, n->name) < 0) {
+					/* A deterministic initiator avoids simultaneous session resets.
+					   Warm up direct peers before the first application packet. */
+					send_req_key(n);
 				}
 			}
 		}

@@ -1,0 +1,1288 @@
+diff --git a/src/protocol_key.c b/src/protocol_key.c
+index 987fab19..dfa65870 100644
+--- a/src/protocol_key.c
++++ b/src/protocol_key.c
+@@ -259,6 +259,17 @@ static bool req_key_ext_h(connection_t *c, const char *request, node_t *from, no
+ 			return true;
+ 		}
+ 
++		/* Crossed initial requests precede any replies on the ordered meta
++		   connection. Keep one initiator instead of replacing both sessions
++		   with responders. Later handshakes and peer recovery must still be
++		   allowed to replace a session that has advanced beyond initial KEX. */
++		if(from->sptps.label && from->sptps.initiator &&
++		                !from->sptps.instate && !from->sptps.outstate &&
++		                from->sptps.state == SPTPS_KEX && strcmp(myself->name, from->name) < 0) {
++			logger(DEBUG_PROTOCOL, LOG_DEBUG, "Keeping initial SPTPS session with %s after crossed REQ_KEY", from->name);
++			return true;
++		}
++
+ 		const size_t labellen = 25 + strlen(from->name) + strlen(myself->name);
+ 		char *label = alloca(labellen);
+ 		snprintf(label, labellen, "tinc UDP key expansion %s %s", from->name, myself->name);
+diff --git a/src/route.c b/src/route.c
+index 6f1ffd4c..fa680490 100644
+--- a/src/route.c
++++ b/src/route.c
+@@ -458,7 +458,7 @@ static void clamp_mss(const node_t *source, const node_t *via, vpn_packet_t *pac
+ 			continue;
+ 		}
+ 
+-		if(DATA(packet)[start + 21] != 4) {
++		if(DATA(packet)[start + 21 + i] != 4) {
+ 			break;
+ 		}
+ 
+diff --git a/test/benchmark/gateway_environment.py b/test/benchmark/gateway_environment.py
+new file mode 100644
+index 00000000..e6312b1c
+--- /dev/null
++++ b/test/benchmark/gateway_environment.py
+@@ -0,0 +1,138 @@
++#!/usr/bin/env python3
++"""Check gateway path proof and cancellation without a network workload."""
++
++import importlib.util
++import os
++from pathlib import Path
++import signal
++import subprocess
++import sys
++import tempfile
++from types import SimpleNamespace
++import unittest
++from unittest.mock import Mock, call, patch
++
++network = Path(__file__).resolve().parents[1] / "network"
++sys.path.insert(0, str(network))
++spec = importlib.util.spec_from_file_location("gateway_benchmark", network / "gateway_benchmark.py")
++benchmark = importlib.util.module_from_spec(spec)
++spec.loader.exec_module(benchmark)
++
++
++def options(ipv6=False, external_mtu=1500, verify_path=False):
++    return SimpleNamespace(ipv6=ipv6, mtu=1400, external_mtu=external_mtu, verify_path=verify_path)
++
++
++def response(returncode=0, stdout="", stderr=""):
++    return SimpleNamespace(returncode=returncode, stdout=stdout, stderr=stderr)
++
++
++class GatewayPathTests(unittest.TestCase):
++    def test_gateway_pmtu_feedback_requires_sent_and_received_icmp(self):
++        for ipv6 in (False, True):
++            incoming = "Icmp6InPktTooBigs" if ipv6 else "IcmpInDestUnreachs"
++            outgoing = "Icmp6OutPktTooBigs" if ipv6 else "IcmpOutDestUnreachs"
++            text = "Packet too big: mtu=1280" if ipv6 else "Frag needed and DF set (mtu = 1280)"
++            with self.subTest(ipv6=ipv6), patch.object(
++                benchmark, "ns_command", side_effect=[response(), response(), response(1, text)]
++            ) as command, patch.object(
++                benchmark, "icmp_statistics",
++                side_effect=[{incoming: 10}, {outgoing: 20}, {incoming: 11}, {outgoing: 21}],
++            ):
++                probes, proof, isolation = benchmark.verify_path(
++                    options(ipv6, 1280), ["client", "gateway", "external"], "unused", Mock()
++                )
++                self.assertEqual(len(probes), 3)
++                self.assertEqual(proof["icmp_delta"], [{incoming: 1}, {outgoing: 1}])
++                self.assertIsNone(isolation)
++                self.assertIn("probe", command.call_args.args)
++                self.assertEqual(probes[1]["payload_bytes"], 1280 - (48 if ipv6 else 28))
++
++    def test_local_error_wrong_mtu_or_missing_icmp_does_not_prove_pmtu(self):
++        cases = (
++            ("local error: message too long, mtu=1280", 1, 1),
++            ("Frag needed and DF set (mtu = 1300)", 1, 1),
++            ("Frag needed and DF set (mtu = 1280)", 0, 1),
++            ("Frag needed and DF set (mtu = 1280)", 1, 0),
++        )
++        for text, received, sent in cases:
++            with self.subTest(text=text, received=received, sent=sent), patch.object(
++                benchmark, "ns_command", side_effect=[response(), response(), response(1, text)]
++            ), patch.object(
++                benchmark, "icmp_statistics", side_effect=[
++                    {"IcmpInDestUnreachs": 10}, {"IcmpOutDestUnreachs": 20},
++                    {"IcmpInDestUnreachs": 10 + received}, {"IcmpOutDestUnreachs": 20 + sent},
++                ],
++            ):
++                with self.assertRaisesRegex(RuntimeError, "PMTU feedback not proven"):
++                    benchmark.verify_path(options(external_mtu=1280), ["c", "g", "e"], "unused", Mock())
++
++    def test_isolation_requires_failure_then_recovery(self):
++        for paused, recovered in ((1, 0), (0, 0), (1, 1)):
++            gateway = Mock()
++            with self.subTest(paused=paused, recovered=recovered), patch.object(
++                benchmark, "ns_command", side_effect=[response(), response(), response(paused), response(recovered)]
++            ):
++                if paused and not recovered:
++                    _, _, proof = benchmark.verify_path(options(verify_path=True), ["c", "g", "e"], "unused", gateway)
++                    self.assertEqual(proof["paused_probe"]["returncode"], 1)
++                else:
++                    with self.assertRaisesRegex(RuntimeError, "path isolation failed"):
++                        benchmark.verify_path(options(verify_path=True), ["c", "g", "e"], "unused", gateway)
++                self.assertEqual(gateway.send_signal.call_args_list, [call(signal.SIGSTOP), call(signal.SIGCONT)])
++
++    def test_isolation_resumes_gateway_when_probe_raises(self):
++        gateway = Mock()
++        with patch.object(benchmark, "ns_command", side_effect=[response(), response(), RuntimeError("probe failed")]):
++            with self.assertRaisesRegex(RuntimeError, "probe failed"):
++                benchmark.verify_path(options(verify_path=True), ["c", "g", "e"], "unused", gateway)
++        self.assertEqual(gateway.send_signal.call_args_list, [call(signal.SIGSTOP), call(signal.SIGCONT)])
++
++    @unittest.skipUnless(os.name == "posix", "requires POSIX signal delivery")
++    def test_sigterm_unwinds_paused_gateway_and_outer_cleanup(self):
++        # Exercise main's real handler in a child; every namespace/ping operation
++        # is replaced, so this needs neither root nor a Linux network device.
++        script = r'''
++import os, signal, sys
++from pathlib import Path
++from types import SimpleNamespace
++import gateway_benchmark as benchmark
++marker = Path(sys.argv[1])
++def record(value):
++    with marker.open("a") as stream:
++        stream.write(value + "\n")
++class Gateway:
++    def send_signal(self, value):
++        record("stop" if value == signal.SIGSTOP else "continue")
++count = 0
++def fake_ping(*args, **kwargs):
++    global count
++    count += 1
++    if count == 3:
++        os.kill(os.getpid(), signal.SIGTERM)
++        raise AssertionError("SIGTERM handler did not exit")
++    return SimpleNamespace(returncode=0, stdout="", stderr="")
++benchmark.ns_command = fake_ping
++args = SimpleNamespace(ipv6=False, mtu=1400, external_mtu=1500, verify_path=True)
++benchmark.parse_args = lambda: args
++def fake_run(args):
++    try:
++        benchmark.verify_path(args, ["c", "g", "e"], "unused", Gateway())
++    finally:
++        record("cleanup")
++benchmark.run = fake_run
++benchmark.main()
++'''
++        with tempfile.TemporaryDirectory(prefix="tinc-gateway-signal-") as temporary:
++            marker = Path(temporary) / "events"
++            child = subprocess.run(
++                [sys.executable, "-c", script, str(marker)],
++                env={**os.environ, "PYTHONPATH": str(network)},
++                capture_output=True, text=True, timeout=5,
++            )
++            self.assertEqual(child.returncode, 128 + signal.SIGTERM, child.stderr)
++            self.assertEqual(marker.read_text().splitlines(), ["stop", "continue", "cleanup"])
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/test/meson.build b/test/meson.build
+index 2453f5ee..51c00d14 100644
+--- a/test/meson.build
++++ b/test/meson.build
+@@ -1,6 +1,8 @@
+ if python.found()
+   test('tun_environment', python,
+     args: files('benchmark/tun_environment.py'), suite: 'fork', timeout: 10)
++  test('gateway_environment', python,
++    args: files('benchmark/gateway_environment.py'), suite: 'fork', timeout: 10)
+   if not get_option('socket_guard') and get_option('client_hooks')
+     subdir('integration')
+   endif
+@@ -21,6 +23,10 @@ if python.found()
+         args: [files('network/keyexpire_timer.py'), '--tinc', exe_tinc.full_path(),
+                '--tincd', exe_tincd.full_path()],
+         depends: [exe_tinc, exe_tincd], suite: 'fork', timeout: 30)
++      test('mss_clamp', python,
++        args: [files('network/mss_clamp.py'), '--tinc', exe_tinc.full_path(),
++               '--tincd', exe_tincd.full_path()],
++        depends: [exe_tinc, exe_tincd], suite: 'fork', timeout: 45)
+       if os_name == 'linux'
+         test('udp_gap', python,
+           args: [files('network/udp_gap.py'), '--tinc', exe_tinc.full_path(),
+diff --git a/test/network/gateway_benchmark.py b/test/network/gateway_benchmark.py
+new file mode 100644
+index 00000000..23fc6a0e
+--- /dev/null
++++ b/test/network/gateway_benchmark.py
+@@ -0,0 +1,486 @@
++#!/usr/bin/env python3
++"""Measure a routed client -> tinc gateway -> isolated external network.
++
++Linux root/CAP_NET_ADMIN, iproute2, iptables, iperf3 >=3.18 and a real TUN
++are required. All routes, forwarding and NAT exist only in disposable network
++namespaces. The external endpoint is a lab namespace, never the host Internet.
++"""
++
++import argparse
++import ipaddress
++import json
++import os
++from pathlib import Path
++import re
++import shutil
++import signal
++import subprocess
++import sys
++import tempfile
++import time
++import uuid
++
++from tun_benchmark import (
++    assess_iperf_version,
++    cleanup_command,
++    command,
++    counter_delta,
++    cpu_command,
++    cpu_seconds,
++    iperf_sender_rtt,
++    kernel_network_delta,
++    kernel_network_statistics,
++    latency_ping_finish,
++    latency_ping_start,
++    measured_client,
++    measurement_environment,
++    node_state,
++    process_scheduler,
++    ready_states,
++    stop_process,
++    tun_write_errors,
++    udp_statistics,
++    warm_vpn,
++)
++
++
++def ns_command(namespace, *args, **kwargs):
++    return command("ip", "netns", "exec", namespace, *args, **kwargs)
++
++
++def routing_statistics(namespace):
++    """Retain actual route, forwarding and firewall state with raw counters."""
++    queries = {
++        "ipv4_routes": ["ip", "-j", "route", "show", "table", "all"],
++        "ipv6_routes": ["ip", "-j", "-6", "route", "show", "table", "all"],
++        "addresses": ["ip", "-j", "address", "show"],
++        "forwarding": ["sysctl", "net.ipv4.ip_forward", "net.ipv6.conf.all.forwarding"],
++        "iptables_counters": ["iptables-save", "-c"],
++    }
++    result = {"namespace": namespace}
++    for key, arguments in queries.items():
++        response = ns_command(namespace, *arguments, check=False, timeout=5)
++        if response.returncode:
++            result[key + "_error"] = response.stderr
++        else:
++            result[key] = (
++                json.loads(response.stdout)
++                if key.endswith("routes") or key == "addresses"
++                else response.stdout
++            )
++    return result
++
++
++def network_statistics(namespace, has_tun=True):
++    """Add IPv6 forwarding/socket counters to the common IPv4/link snapshot."""
++    result = kernel_network_statistics(namespace)
++    if not has_tun:
++        result.pop("tun_profile_error", None)
++    response = ns_command(namespace, "cat", "/proc/net/snmp6", check=False, timeout=5)
++    if response.returncode:
++        result["snmp6_error"] = response.stderr
++    else:
++        result["snmp6"] = {
++            name: int(value)
++            for line in response.stdout.splitlines()
++            for name, value in [line.split()]
++        }
++    return result
++
++
++def network_delta(before, after):
++    result = kernel_network_delta(before, after)
++    if "snmp6" in before and "snmp6" in after:
++        result["snmp6"] = counter_delta(before["snmp6"], after["snmp6"])
++    return result
++
++
++def icmp_statistics(namespace):
++    result = {}
++    lines = ns_command(namespace, "cat", "/proc/net/snmp").stdout.splitlines()
++    for header, values in zip(lines[::2], lines[1::2]):
++        fields, counters = header.split(), values.split()
++        if fields and fields[0] == "Icmp:":
++            result.update(("Icmp" + key, int(value)) for key, value in zip(fields[1:], counters[1:]))
++    lines = ns_command(namespace, "cat", "/proc/net/snmp6").stdout.splitlines()
++    result.update((key, int(value)) for line in lines for key, value in [line.split()] if key.startswith("Icmp6"))
++    return result
++
++
++def verify_path(args, namespaces, external, gateway):
++    """Check forwarding, ICMP PMTU feedback and optional daemon isolation."""
++    family = ["-6"] if args.ipv6 else []
++    header = 48 if args.ipv6 else 28
++    probes = []
++    def ping(payload, mode="do", count=2, wait=2):
++        response = ns_command(namespaces[0], "env", "LC_ALL=C", "ping", *family,
++                              "-n", "-c", str(count), "-W", str(wait), "-w", "5",
++                              "-M", mode, "-s", str(payload), external, check=False, timeout=7)
++        result = {"payload_bytes": payload, "pmtu_mode": mode,
++                  "returncode": response.returncode, "stdout": response.stdout, "stderr": response.stderr}
++        probes.append(result)
++        return result
++    for payload in (32, min(args.mtu, args.external_mtu) - header):
++        if ping(payload)["returncode"]:
++            raise RuntimeError("forwarded path/MTU probe failed: " + json.dumps(probes))
++    pmtu = None
++    if args.external_mtu < args.mtu:
++        before = [icmp_statistics(ns) for ns in namespaces[:2]]
++        oversized = ping(args.mtu - header, "probe", count=1)
++        after = [icmp_statistics(ns) for ns in namespaces[:2]]
++        deltas = [counter_delta(b, a) for b, a in zip(before, after)]
++        text = oversized["stdout"] + oversized["stderr"]
++        kind = "Packet too big" if args.ipv6 else "Frag needed"
++        incoming = "Icmp6InPktTooBigs" if args.ipv6 else "IcmpInDestUnreachs"
++        outgoing = "Icmp6OutPktTooBigs" if args.ipv6 else "IcmpOutDestUnreachs"
++        pmtu = {"probe": oversized, "icmp_before": before, "icmp_after": after,
++                "icmp_delta": deltas, "expected_mtu": args.external_mtu,
++                "scope": "-M probe bypasses cached PMTU; gateway must send ICMP and client must receive it"}
++        if (not oversized["returncode"] or kind.lower() not in text.lower()
++                or not re.search(r"\bmtu\s*[=:]?\s*" + str(args.external_mtu) + r"\b", text, re.I)
++                or deltas[0].get(incoming, 0) < 1 or deltas[1].get(outgoing, 0) < 1):
++            raise RuntimeError("gateway PMTU feedback not proven: " + json.dumps(pmtu))
++    isolation = None
++    if args.verify_path:
++        try:
++            gateway.send_signal(signal.SIGSTOP)
++            negative = ping(32, count=1, wait=1)
++        finally:
++            # Resume even on timeout/interrupt so ordinary cleanup can reap it.
++            gateway.send_signal(signal.SIGCONT)
++        positive = ping(32)
++        isolation = {"method": "SIGSTOP gateway tincd only, then SIGCONT",
++                     "paused_probe": negative, "recovery_probe": positive}
++        if not negative["returncode"] or positive["returncode"]:
++            raise RuntimeError("VPN daemon path isolation failed: " + json.dumps(isolation))
++    return probes, pmtu, isolation
++
++
++def transport_counts(names, deltas):
++    result = []
++    for index in range(2):
++        sent = deltas[index].get("sent")
++        receiver = deltas[1 - index]
++        aggregate, plain = receiver.get("gro_packets"), receiver.get("gro_plain_packets")
++        received = (
++            aggregate + plain
++            if aggregate is not None and plain is not None
++            and receiver.get("gro_recv_calls", 0) > 0
++            else None
++        )
++        result.append({
++            "sender": names[index], "receiver": names[1 - index],
++            "sent_logical_records": sent, "received_logical_records": received,
++            "difference": sent - received if sent is not None and received is not None else None,
++        })
++    return result
++
++
++def run(args):
++    if sys.platform != "linux" or os.geteuid() != 0:
++        raise RuntimeError("requires root in an isolated Linux test VM")
++    for tool in ("ip", "tc", "ss", "sysctl", "iptables", "iptables-save", "iperf3", "ping"):
++        if not shutil.which(tool):
++            raise RuntimeError(f"required tool is unavailable: {tool}")
++    affinity = args.cpu_affinity
++    if affinity or args.ping_cpu is not None:
++        if not shutil.which("taskset"):
++            raise RuntimeError("CPU affinity requires taskset")
++    if not Path("/dev/net/tun").exists():
++        raise RuntimeError("/dev/net/tun is required")
++    tinc, tincd = str(Path(args.tinc).resolve()), str(Path(args.tincd).resolve())
++    environment = measurement_environment(tinc, tincd, tincd)
++    guard = assess_iperf_version(environment["tools"].get("iperf3", ""), args.udp, args.bandwidth)
++    environment["iperf3_version_guard"] = guard
++    if not guard["parsed_version"] or tuple(guard["parsed_version"]) < (3, 18, 0):
++        raise RuntimeError("gateway comparisons require a known iperf3 >=3.18 selected through PATH")
++
++    token = uuid.uuid4().hex[:8]
++    namespaces = [f"tgw-{token}-{role}" for role in ("c", "g", "e")]
++    names = ["gateway_client", "vpn_gateway"]
++    # Both veth pairs stay off the host network and have no default route.
++    underlay_if = [f"gc{token}", f"gg{token}"]
++    external_if = [f"ge{token}", f"eg{token}"]
++    underlay = ["192.0.2.1", "192.0.2.2"]
++    overlay = ["fd42:253::1", "fd42:253::fe"] if args.ipv6 else ["10.253.0.1", "10.253.0.254"]
++    external = ["fd42:18::1", "fd42:18::2"] if args.ipv6 else ["198.18.0.1", "198.18.0.2"]
++    overlay_cidr = "fd42:253::/64" if args.ipv6 else "10.253.0.0/24"
++    external_cidr = "fd42:18::/64" if args.ipv6 else "198.18.0.0/24"
++    prefix = 64 if args.ipv6 else 24
++    host_prefix = 128 if args.ipv6 else 32
++    family = ["-6"] if args.ipv6 else []
++    processes, daemons, log_handles, created_namespaces, created_links = [], [], [], [], []
++    daemon_roles = {}
++
++    with tempfile.TemporaryDirectory(prefix="tinc-gateway-bench-", dir="/tmp") as temporary:
++        root = Path(temporary)
++        directories = [root / name for name in names]
++        try:
++            for ns in namespaces:
++                command("ip", "netns", "add", ns)
++                created_namespaces.append(ns)
++                command("ip", "-n", ns, "link", "set", "lo", "up")
++            for interfaces, endpoints, addresses, bits in (
++                (underlay_if, namespaces[:2], underlay, 30),
++                (external_if, namespaces[1:], external, prefix),
++            ):
++                command("ip", "link", "add", interfaces[0], "type", "veth", "peer", "name", interfaces[1])
++                created_links.extend(interfaces)
++                for interface, ns, address in zip(interfaces, endpoints, addresses):
++                    command("ip", "link", "set", interface, "netns", ns)
++                    command("ip", "-n", ns, "addr", "add", f"{address}/{bits}", "dev", interface,
++                            *(["nodad"] if ":" in address else []))
++                    link_mtu = args.external_mtu if interfaces == external_if else 1500
++                    command("ip", "-n", ns, "link", "set", interface, "mtu", str(link_mtu), "up")
++
++            # The underlay can carry only tinc's encrypted UDP/TCP transport.
++            # In particular the gateway cannot forward plaintext through it.
++            for ns, interface in zip(namespaces[:2], underlay_if):
++                ns_command(ns, "iptables", "-A", "INPUT", "-i", interface,
++                           "-m", "conntrack", "--ctstate", "ESTABLISHED,RELATED", "-j", "ACCEPT")
++                for protocol in ("tcp", "udp"):
++                    ns_command(ns, "iptables", "-A", "INPUT", "-i", interface,
++                               "-p", protocol, "--dport", "16550", "-j", "ACCEPT")
++                ns_command(ns, "iptables", "-A", "INPUT", "-i", interface, "-j", "DROP")
++                ns_command(ns, "iptables", "-A", "FORWARD", "-i", interface, "-j", "DROP")
++                ns_command(ns, "iptables", "-A", "FORWARD", "-o", interface, "-j", "DROP")
++
++            hosts = []
++            for index, directory in enumerate(directories):
++                directory.mkdir(mode=0o700)
++                command(tinc, "-b", "-c", str(directory), "init", names[index])
++                host = directory / "hosts" / names[index]
++                subnets = f"Subnet = {overlay[index]}/{host_prefix}\n"
++                if index == 1:
++                    subnets += f"Subnet = {external_cidr}\n"
++                host.write_text(host.read_text() + f"\n{subnets}Address = {underlay[index]}\nPort = 16550\n")
++                hosts.append(host.read_text())
++                config = (
++                    f"Name = {names[index]}\nInterface = tincbench0\nDeviceType = tun\n"
++                    f"Device = /dev/net/tun\nMode = router\nAddressFamily = ipv4\nPort = 16550\n"
++                    f"BindToAddress = {underlay[index]}\nAutoConnect = no\nLocalDiscovery = no\n"
++                    "Broadcast = no\nStrictSubnets = yes\nCompression = 0\nSandbox = off\n"
++                )
++                if index == 0:
++                    config += f"ConnectTo = {names[1]}\n"
++                if args.tun_napi:
++                    config += "IffNapi = yes\n"
++                (directory / "tinc.conf").write_text(config)
++                (directory / "tinc-up").unlink(missing_ok=True)
++            for index, directory in enumerate(directories):
++                (directory / "hosts" / names[1 - index]).write_text(hosts[1 - index])
++            for index in (1, 0):
++                log = (directories[index] / "daemon.log").open("w")
++                log_handles.append(log)
++                daemon = subprocess.Popen(cpu_command([
++                    "ip", "netns", "exec", namespaces[index], tincd,
++                    "-c", str(directories[index]), "-D", "-d0",
++                    "--pidfile=" + str(directories[index] / "pid"),
++                ], affinity[index] if affinity else None), stdout=log, stderr=log)
++                processes.append(daemon)
++                daemons.append(daemon)
++                daemon_roles["gateway" if index else "client"] = daemon
++                deadline = time.monotonic() + 10
++                while "Ready" not in (directories[index] / "daemon.log").read_text():
++                    if daemon.poll() is not None or time.monotonic() > deadline:
++                        raise RuntimeError("daemon did not become ready")
++                    time.sleep(0.01)
++                command("ip", "-n", namespaces[index], "addr", "add", f"{overlay[index]}/{prefix}",
++                        "dev", "tincbench0", *(["nodad"] if args.ipv6 else []))
++                command("ip", "-n", namespaces[index], "link", "set", "tincbench0", "mtu", str(args.mtu), "up")
++
++            command("ip", "-n", namespaces[0], *family, "route", "add", external_cidr,
++                    "via", overlay[1], "dev", "tincbench0")
++            ns_command(namespaces[1], "sysctl", "-q", "-w",
++                       "net.ipv6.conf.all.forwarding=1" if args.ipv6 else "net.ipv4.ip_forward=1")
++            if args.ipv6:
++                command("ip", "-n", namespaces[2], "-6", "route", "add", overlay_cidr,
++                        "via", external[0], "dev", external_if[1])
++            else:
++                ns_command(namespaces[1], "iptables", "-t", "nat", "-A", "POSTROUTING",
++                           "-s", overlay_cidr, "-d", external_cidr, "-o", external_if[0],
++                           "-j", "SNAT", "--to-source", external[0])
++                for interface in ("tincbench0", external_if[0]):
++                    ns_command(namespaces[1], "iptables", "-A", "FORWARD", "-i", interface, "-j", "ACCEPT")
++            return_route = command("ip", "-n", namespaces[2], *family, "route", "get", overlay[0], check=False)
++            if bool(return_route.returncode == 0) != args.ipv6:
++                raise RuntimeError("external overlay return route violates requested NAT/routing topology")
++
++            server_log = (root / "iperf-server.log").open("w")
++            log_handles.append(server_log)
++            server = subprocess.Popen(cpu_command([
++                "ip", "netns", "exec", namespaces[2], "iperf3", "-s", "--json",
++                *family, "-B", external[1], "-p", "15201",
++            ], affinity[3] if affinity else None), stdout=server_log, stderr=server_log)
++            processes.append(server)
++            client = cpu_command([
++                "ip", "netns", "exec", namespaces[0], "iperf3", "-c", external[1],
++                *family, "-p", "15201", "--json",
++            ], affinity[2] if affinity else None)
++            states = warm_vpn(client, tinc, directories, names, args, server)
++            path_probes, pmtu_proof, isolation_proof = verify_path(
++                args, namespaces, external[1], daemon_roles["gateway"])
++            flags = ["-t", str(args.seconds), "-O", "1", "-P", str(args.streams), "--get-server-output"]
++            if args.reverse:
++                flags += ["-R"]
++            payload = args.packet_length or min(1200, args.mtu - (48 if args.ipv6 else 28))
++            if args.udp:
++                flags += ["-u", "-b", args.bandwidth, "-l", str(payload)]
++            elif args.bandwidth != "0":
++                flags += ["-b", args.bandwidth]
++            if args.socket_buffer is not None:
++                flags += ["-w", args.socket_buffer]
++
++            udp_before = [udp_statistics(tinc, directory) for directory in directories]
++            for directory in directories:
++                command(tinc, "-c", str(directory), "debug", "0")
++            kernel_before = [network_statistics(ns, index < 2) for index, ns in enumerate(namespaces)]
++            if args.tun_napi and not all(
++                stats.get("tun_profile", {}).get("flags", 0) & 0x10
++                and stats.get("tun_profile", {}).get("gro_flush_timeout_ns") == 20000
++                for stats in kernel_before[:2]
++            ):
++                raise RuntimeError("requested TUN NAPI/20us profile unavailable: " + json.dumps(kernel_before[:2]))
++            routing_before = [routing_statistics(ns) for ns in namespaces]
++            errors_before = [tun_write_errors(directory) for directory in directories]
++            scheduler_before = {role: process_scheduler(process) for role, process in daemon_roles.items()}
++            scheduler_before["iperf_server"] = process_scheduler(server)
++            probe = latency_ping_start(namespaces[0], external[1], args, root, processes, log_handles)
++            before, started = cpu_seconds(daemons), time.monotonic()
++            measured, client_scheduler, command_start = measured_client(
++                client + flags, args.seconds + 30, processes, affinity[2] if affinity else None)
++            wall, cpu = time.monotonic() - started, cpu_seconds(daemons) - before
++            scheduler_after = {role: process_scheduler(process) for role, process in daemon_roles.items()}
++            scheduler_after["iperf_server"] = process_scheduler(server)
++            latency = latency_ping_finish(probe, command_start, args.seconds)
++            kernel_after = [network_statistics(ns, index < 2) for index, ns in enumerate(namespaces)]
++            routing_after = [routing_statistics(ns) for ns in namespaces]
++            errors_after = [tun_write_errors(directory) for directory in directories]
++            try:
++                iperf = json.loads(measured.stdout)
++            except json.JSONDecodeError as error:
++                raise RuntimeError("invalid iperf output: " + measured.stdout + measured.stderr) from error
++            if measured.returncode or "error" in iperf or iperf.get("end", {}).get("sum_received", {}).get("bytes", 0) <= 0:
++                raise RuntimeError("iperf failed/no received data: " + measured.stdout + measured.stderr)
++            peers = [entry.get("remote_host") for entry in iperf.get("server_output_json", {}).get("start", {}).get("connected", [])]
++            expected_peer = overlay[0] if args.ipv6 else external[0]
++            if not peers or any(ipaddress.ip_address(peer) != ipaddress.ip_address(expected_peer) for peer in peers):
++                raise RuntimeError(f"external peer address does not prove expected routing/NAT: {peers!r}, expected {expected_peer}")
++            udp_after = [udp_statistics(tinc, directory) for directory in directories]
++            deltas = [counter_delta(before, after) for before, after in zip(udp_before, udp_after)]
++            states_after = [node_state(tinc, directories[i], names[1 - i]) for i in range(2)]
++            if not ready_states(states_after, args):
++                raise RuntimeError("VPN transport degraded during measurement: " + json.dumps(states_after))
++            result = {
++                "benchmark": "kernel-tun-routed-gateway-iperf3",
++                "scope": "three isolated Linux namespaces on one native host; laboratory external endpoint, no physical WAN",
++                "ip_version": 6 if args.ipv6 else 4,
++                "nat": "none" if args.ipv6 else "IPv4 SNAT in gateway namespace",
++                "topology": {"namespaces": dict(zip(("client", "gateway", "external"), namespaces)),
++                             "underlay": underlay, "overlay": overlay, "external": external,
++                             "external_cidr": external_cidr, "overlay_cidr": overlay_cidr},
++                "external_peer_proof": {"expected": expected_peer, "observed": peers,
++                                        "external_route_to_overlay_returncode": return_route.returncode,
++                                        "external_route_to_overlay_stdout": return_route.stdout,
++                                        "external_route_to_overlay_stderr": return_route.stderr},
++                "path_probes": path_probes, "pmtu_feedback_proof": pmtu_proof,
++                "path_isolation_requested": args.verify_path, "path_isolation_proof": isolation_proof,
++                "direction": "reverse" if args.reverse else "forward",
++                "transport": "udp" if args.udp else "tcp", "vpn_transport": "udp",
++                "mtu": args.mtu, "external_mtu": args.external_mtu,
++                "tun_napi_requested": args.tun_napi, "streams": args.streams,
++                "application_bandwidth_requested": args.bandwidth,
++                "application_bandwidth_scope": "iperf target per stream; 0 means unlimited",
++                "application_socket_buffer_requested": args.socket_buffer,
++                "udp_payload_bytes": payload if args.udp else None,
++                "latency_ping": latency, "iperf_sender_rtt": iperf_sender_rtt(iperf, args.reverse),
++                "peer_state": states, "peer_state_after": states_after,
++                "udp_stats_before": udp_before, "udp_stats": udp_after, "udp_stats_delta": deltas,
++                "udp_transport_record_counts": transport_counts(names, deltas),
++                "udp_transport_record_counts_scope": "logical records including probes; receive count before authentication; sequential snapshots differ in time, not a wire/application loss percentage",
++                "kernel_network_stats_before": kernel_before, "kernel_network_stats": kernel_after,
++                "kernel_network_stats_delta": [network_delta(b, a) for b, a in zip(kernel_before, kernel_after)],
++                "routing_before": routing_before, "routing_after": routing_after,
++                "firewall_counter_scope": "iptables-save counters; NAT rules count first packet of a tracked flow, not its entire byte volume",
++                "counter_delta_window": "full client command including omitted first second and ping drain; sequential snapshots outside daemon CPU interval",
++                "tun_write_errors_before": errors_before, "tun_write_errors_after": errors_after,
++                "tun_write_errors_delta": [a - b for b, a in zip(errors_before, errors_after)],
++                "wall_seconds": round(wall, 4), "tincd_cpu_seconds": round(cpu, 4),
++                "tincd_cpu_cores": round(cpu / wall, 4),
++                "cpu_measurement_window": {"basis": "entire client command including startup/omit/teardown", "seconds": wall, "iperf_omit_seconds": 1, "aligned_with_reported_throughput": False},
++                "cpu_affinity_requested": dict(zip(("client", "gateway", "iperf_client", "iperf_server"), affinity)) if affinity else None,
++                "process_scheduler_before": scheduler_before, "process_scheduler_after": scheduler_after,
++                "iperf_client_scheduler_at_start": client_scheduler,
++                "process_scheduler_delta": {role: {key: value for key, value in counter_delta(scheduler_before[role], after).items() if key not in ("pid", "last_cpu")} for role, after in scheduler_after.items()},
++                "environment": environment, "measurement_command": client + flags, "iperf": iperf,
++            }
++            print(json.dumps(result, sort_keys=True))
++        except Exception:
++            for path in [*(directory / "daemon.log" for directory in directories), root / "iperf-server.log"]:
++                if path.exists():
++                    print(f"{path.name}:\n{path.read_text()[-10000:]}", file=sys.stderr)
++            raise
++        finally:
++            for process in reversed(processes):
++                stop_process(process)
++            for log in log_handles:
++                log.close()
++            for ns in reversed(created_namespaces):
++                cleanup_command("ip", "netns", "del", ns)
++            # Covers a failure between veth creation and moving both endpoints.
++            for interface in created_links:
++                cleanup_command("ip", "link", "del", interface)
++
++
++def parse_args():
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument("--tinc", required=True)
++    parser.add_argument("--tincd", required=True)
++    parser.add_argument("--seconds", type=int, default=10)
++    parser.add_argument("--mtu", type=int, default=1400)
++    parser.add_argument("--external-mtu", type=int, default=1500,
++                        help="gateway/external veth MTU; lower than TUN triggers a proven ICMP PMTU test")
++    parser.add_argument("--verify-path", action="store_true",
++                        help="pause only gateway tincd and prove external ping fails, then recovers")
++    parser.add_argument("--ipv6", action="store_true")
++    parser.add_argument("--reverse", action="store_true")
++    parser.add_argument("--udp", action="store_true")
++    parser.add_argument("--bandwidth", default="0", help="iperf target per stream, 0=unlimited")
++    parser.add_argument("--packet-length", type=int)
++    parser.add_argument("--streams", type=int, default=1)
++    parser.add_argument("--socket-buffer")
++    parser.add_argument("--tun-napi", action="store_true", help="explicitly request IffNapi and verify actual 20us kernel profile")
++    parser.add_argument("--latency-ping", action="store_true")
++    parser.add_argument("--ping-cpu", type=int)
++    parser.add_argument("--cpu-affinity", nargs=4, type=int, metavar=("CLIENT_TINC", "GATEWAY_TINC", "IPERF_CLIENT", "IPERF_SERVER"))
++    args = parser.parse_args()
++    if args.seconds < 1 or not (1280 if args.ipv6 else 576) <= args.mtu <= 1400:
++        parser.error("positive --seconds and MTU 576..1400 (IPv6:1280..1400) required")
++    if not (1280 if args.ipv6 else 576) <= args.external_mtu <= 65535:
++        parser.error("--external-mtu must be 576..65535 (IPv6:1280..65535)")
++    if not 1 <= args.streams <= 128:
++        parser.error("--streams must be 1..128")
++    if args.packet_length is not None and (not args.udp or not 1 <= args.packet_length <= args.mtu - (48 if args.ipv6 else 28)):
++        parser.error("--packet-length requires --udp and must fit the configured MTU")
++    available = os.sched_getaffinity(0) if hasattr(os, "sched_getaffinity") else set()
++    if args.cpu_affinity and (len(set(args.cpu_affinity)) != 4 or not set(args.cpu_affinity) <= available):
++        parser.error("--cpu-affinity requires four distinct available Linux CPUs")
++    if args.ping_cpu is not None and (not args.latency_ping or args.ping_cpu not in available or args.ping_cpu in (args.cpu_affinity or [])):
++        parser.error("--ping-cpu requires latency ping and an available CPU separate from all four workers")
++    # The shared readiness helper expects this argument.
++    args.vpn_tcp_only = False
++    return args
++
++
++def handle_termination(signum, _frame):
++    """Unwind through namespace cleanup, including a paused gateway's finally."""
++    raise SystemExit(128 + signum)
++
++
++def main():
++    signal.signal(signal.SIGTERM, handle_termination)
++    run(parse_args())
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/test/network/mss_clamp.py b/test/network/mss_clamp.py
+new file mode 100644
+index 00000000..c28a3072
+--- /dev/null
++++ b/test/network/mss_clamp.py
+@@ -0,0 +1,275 @@
++#!/usr/bin/env python3
++"""Check MSS parsing through two real daemons, using rootless packet FDs.
++
++A static tinc PMTU and disabled discovery make the expected MSS independent of
++the kernel's loopback MTU. The FD substitutes for TUN only; peer authentication,
++encrypted transport and the ordinary routing path remain active.
++"""
++import argparse
++import ipaddress
++import json
++from pathlib import Path
++import re
++import select
++import socket
++import struct
++import subprocess
++import tempfile
++import time
++
++from fork_network import packet
++
++
++PMTU = 1414  # tinc accounts for its synthetic 14-byte Ethernet header.
++ADDRESSES = {
++    4: ("10.252.0.1", "10.252.0.2"),
++    6: ("fd42:252::1", "fd42:252::2"),
++}
++
++
++def checksum(data):
++    if len(data) % 2:
++        data += b"\0"
++    total = sum(struct.unpack("!" + "H" * (len(data) // 2), data))
++    while total >> 16:
++        total = (total & 0xFFFF) + (total >> 16)
++    return total ^ 0xFFFF
++
++
++def tcp_packet(family, direction, sequence, options, payload):
++    """Create a complete SYN with valid IP/TCP lengths and checksums."""
++    assert len(options) % 4 == 0
++    source = ipaddress.ip_address(ADDRESSES[family][direction]).packed
++    destination = ipaddress.ip_address(ADDRESSES[family][1 - direction]).packed
++    tcp = struct.pack(
++        "!HHIIBBHHH", 12345, 443, sequence, 0,
++        (5 + len(options) // 4) << 4, 2, 65535, 0, 0,
++    ) + options + payload
++    if family == 4:
++        pseudo = source + destination + struct.pack("!BBH", 0, 6, len(tcp))
++        header = struct.pack(
++            "!BBHHHBBH4s4s", 0x45, 0, 20 + len(tcp), sequence & 0xFFFF,
++            0x4000, 64, 6, 0, source, destination,
++        )
++        header = header[:10] + struct.pack("!H", checksum(header)) + header[12:]
++    else:
++        pseudo = source + destination + struct.pack("!I3xB", len(tcp), 6)
++        header = struct.pack("!IHBB16s16s", 6 << 28, len(tcp), 6, 64, source, destination)
++    tcp = tcp[:16] + struct.pack("!H", checksum(pseudo + tcp)) + tcp[18:]
++    return header + tcp
++
++
++def check_packet_checksums(frame):
++    family = frame[0] >> 4
++    if family == 4:
++        assert len(frame) == struct.unpack_from("!H", frame, 2)[0]
++        assert checksum(frame[:20]) == 0, "invalid IPv4 header checksum"
++        tcp = frame[20:]
++        pseudo = frame[12:20] + struct.pack("!BBH", 0, 6, len(tcp))
++    else:
++        assert family == 6
++        assert len(frame) == 40 + struct.unpack_from("!H", frame, 4)[0]
++        tcp = frame[40:]
++        pseudo = frame[8:40] + struct.pack("!I3xB", len(tcp), 6)
++    assert checksum(pseudo + tcp) == 0, "invalid TCP checksum"
++
++
++def command(*arguments):
++    return subprocess.run(
++        arguments, check=True, text=True, stdout=subprocess.PIPE,
++        stderr=subprocess.PIPE, timeout=10,
++    ).stdout
++
++
++def drain(sock):
++    while select.select([sock], [], [], 0)[0]:
++        sock.recv(65535)
++
++
++def transfer(source, destination, frame, processes, timeout=3):
++    """Retry only delivery, selecting the packet by its unique TCP sequence."""
++    family = frame[0] >> 4
++    offset = 20 if family == 4 else 40
++    sequence = frame[offset + 4:offset + 8]
++    deadline = time.monotonic() + timeout
++    while time.monotonic() < deadline:
++        if any(process.poll() is not None for process in processes):
++            raise AssertionError("daemon exited while routing TCP")
++        if select.select([], [source], [], 0.02)[1]:
++            source.send(frame)
++        if select.select([destination], [], [], 0.02)[0]:
++            received = destination.recv(65535)
++            if (
++                len(received) >= offset + 20
++                and received[0] >> 4 == family
++                and received[offset + 4:offset + 8] == sequence
++            ):
++                return received
++    raise AssertionError("TCP packet did not traverse the real VPN")
++
++
++def cases():
++    """Options, MSS byte offset, and whether a well-formed MSS is present."""
++    mss = b"\x02\x04" + struct.pack("!H", 1460)
++    return [
++        ("mss_first", mss, 2),
++        ("after_nops", b"\x01\x01\x01\x01" + mss, 6),
++        ("after_sack_permitted", b"\x04\x02\x01\x01" + mss, 6),
++        ("after_timestamp", b"\x08\x0a" + b"\x11" * 8 + b"\x01\x01" + mss, 14),
++        ("after_unknown_length4", b"\xfe\x04\xaa\xbb" + mss, 6),
++        ("after_unknown_length3", b"\xfd\x03\xaa\x01" + mss, 6),
++        ("already_small", b"\x02\x04\x04\x00", None),
++        # This MSS has no value inside the TCP option area. The old parser
++        # checks the first option's length (4), then changes payload bytes.
++        ("malformed_late_length2", b"\xfe\x04\xaa\xbb\x01\x01\x02\x02", None),
++        ("malformed_late_overrun", b"\xfe\x04\xaa\xbb\x02\xff\x01\x01", None),
++        ("malformed_first_length2", b"\x02\x02\x00\x00", None),
++        ("end_before_mss", b"\x00\x01\x01\x01" + mss, None),
++    ]
++
++
++def run(tinc, tincd):
++    names = ("mss_a", "mss_b")
++    processes, sockets, logs = [], [], []
++    failures, results = [], []
++    with tempfile.TemporaryDirectory(prefix="tinc-mss-", dir="/tmp") as work:
++        directories = [Path(work) / name for name in names]
++        try:
++            ports, hosts = [], []
++            for index, directory in enumerate(directories):
++                directory.mkdir(mode=0o700)
++                command(tinc, "-b", "-c", str(directory), "init", names[index])
++                with socket.socket() as probe:
++                    probe.bind(("127.0.0.1", 0))
++                    ports.append(probe.getsockname()[1])
++                host = directory / "hosts" / names[index]
++                host.write_text(host.read_text() + (
++                    f"\nSubnet = {ADDRESSES[4][index]}/32\n"
++                    f"Subnet = {ADDRESSES[6][index]}/128\n"
++                    f"Address = 127.0.0.1\nPort = {ports[index]}\n"
++                ))
++                hosts.append(host.read_text())
++                parent, child = socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM)
++                parent.setblocking(False)
++                sockets.extend((parent, child))
++                config = (
++                    f"Name = {names[index]}\nMode = router\nDeviceType = fd\n"
++                    f"Device = {child.fileno()}\nPort = {ports[index]}\n"
++                    "AddressFamily = ipv4\nAutoConnect = no\nLocalDiscovery = no\n"
++                    "Broadcast = no\nStrictSubnets = yes\nSandbox = off\nCompression = 0\n"
++                    f"PMTU = {PMTU}\nPMTUDiscovery = no\nClampMSS = yes\nTCPOnly = yes\n"
++                )
++                if index == 0:
++                    config += f"ConnectTo = {names[1]}\n"
++                (directory / "tinc.conf").write_text(config)
++                (directory / "tinc-up").unlink(missing_ok=True)
++            for index, directory in enumerate(directories):
++                (directory / "hosts" / names[1 - index]).write_text(hosts[1 - index])
++            for index in (1, 0):
++                directory = directories[index]
++                log = (directory / "daemon.log").open("w")
++                logs.append(log)
++                process = subprocess.Popen(
++                    [tincd, "-c", str(directory), "-D", "-d3",
++                     "--pidfile=" + str(directory / "pid")],
++                    pass_fds=(sockets[2 * index + 1].fileno(),), stdout=log, stderr=log,
++                )
++                processes.append(process)
++                deadline = time.monotonic() + 5
++                while "Ready" not in (directory / "daemon.log").read_text():
++                    if process.poll() is not None or time.monotonic() >= deadline:
++                        raise AssertionError("daemon did not become ready")
++                    time.sleep(0.005)
++            # Reuse the existing rootless fixture's packet helper to warm keys
++            # and wait for the ordinary, authenticated end-to-end route.
++            warm = packet(*ADDRESSES[4], b"mss-fixture-warm")
++            deadline = time.monotonic() + 10
++            while time.monotonic() < deadline:
++                if select.select([], [sockets[0]], [], 0.02)[1]:
++                    sockets[0].send(warm)
++                if select.select([sockets[2]], [], [], 0.02)[0]:
++                    if sockets[2].recv(65535).endswith(b"mss-fixture-warm"):
++                        break
++                if any(process.poll() is not None for process in processes):
++                    raise AssertionError("daemon exited before fixture readiness")
++            else:
++                raise AssertionError("real-daemon route did not become ready")
++            states = [
++                command(tinc, "-c", str(directory), "dump", "nodes")
++                for directory in directories
++            ]
++            for index, state in enumerate(states):
++                assert re.search(
++                    r"^" + names[1 - index] + r" .*pmtu " + str(PMTU) + r" ", state, re.M
++                ), "static peer PMTU was not applied: " + state
++            for sock in sockets[::2]:
++                drain(sock)
++            sequence = 100
++            for family in (4, 6):
++                expected_mss = PMTU - 14 - (20 if family == 4 else 40) - 20
++                for direction in (0, 1):
++                    for name, options, mss_offset in cases():
++                        sequence += 1
++                        payload = b"\xff\xffMSS-SENTINEL-" + struct.pack("!I", sequence)
++                        frame = tcp_packet(family, direction, sequence, options, payload)
++                        check_packet_checksums(frame)
++                        expected_options = options
++                        if mss_offset is not None:
++                            expected_options = (
++                                options[:mss_offset] + struct.pack("!H", expected_mss)
++                                + options[mss_offset + 2:]
++                            )
++                        expected = tcp_packet(
++                            family, direction, sequence, expected_options, payload
++                        )
++                        received = transfer(
++                            sockets[2 * direction], sockets[2 * (1 - direction)],
++                            frame, processes,
++                        )
++                        label = f"ipv{family}/{'forward' if direction == 0 else 'reverse'}/{name}"
++                        error = None
++                        try:
++                            check_packet_checksums(received)
++                            assert received == expected, (
++                                "TCP options/payload differ: "
++                                f"expected={expected.hex()} received={received.hex()}"
++                            )
++                        except AssertionError as exception:
++                            error = str(exception)
++                            failures.append(label + ": " + error)
++                        results.append({"case": label, "passed": error is None, "error": error})
++            print(json.dumps({
++                "fixture": "real-daemon-rootless-fd-static-pmtu", "pmtu": PMTU,
++                "expected_mss_ipv4": PMTU - 54, "expected_mss_ipv6": PMTU - 74,
++                "transport": "tcp-sptps", "cases": results,
++            }, sort_keys=True), flush=True)
++            assert not failures, "MSS regression failures:\n" + "\n".join(failures)
++            print(f"PASS: {len(results)} MSS/checksum/payload routing checks", flush=True)
++        except BaseException:
++            for directory in directories:
++                log = directory / "daemon.log"
++                if log.exists():
++                    print(f"--- {directory.name} ---\n{log.read_text()[-6000:]}", flush=True)
++            raise
++        finally:
++            for process in processes:
++                if process.poll() is None:
++                    process.terminate()
++            for process in processes:
++                try:
++                    process.wait(timeout=3)
++                except subprocess.TimeoutExpired:
++                    process.kill()
++                    process.wait(timeout=3)
++            for sock in sockets:
++                sock.close()
++            for log in logs:
++                log.close()
++
++
++if __name__ == "__main__":
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument("--tinc", required=True)
++    parser.add_argument("--tincd", required=True)
++    arguments = parser.parse_args()
++    run(arguments.tinc, arguments.tincd)
+diff --git a/test/unit/meson.build b/test/unit/meson.build
+index 0c21e292..b584fb19 100644
+--- a/test/unit/meson.build
++++ b/test/unit/meson.build
+@@ -76,6 +76,10 @@ tests = {
+ }
+ 
+ if os_name == 'linux' and can_wrap
++  tests += {'sptps_start': {
++    'code': 'test_sptps_start.c',
++    'mock': ['send_request', 'send_sptps_data', 'send_udp_info', 'send_mtu_info', 'route'],
++  }}
+   tests += {'udp_buffer': {
+     'code': 'test_udp_buffer.c',
+     'mock': ['setsockopt', 'getsockopt', 'logger'],
+diff --git a/test/unit/test_sptps_start.c b/test/unit/test_sptps_start.c
+new file mode 100644
+index 00000000..c9dc54ef
+--- /dev/null
++++ b/test/unit/test_sptps_start.c
+@@ -0,0 +1,291 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later */
++#include "unittest.h"
++#include "../../src/connection.h"
++#include "../../src/crypto.h"
++#include "../../src/ecdsagen.h"
++#include "../../src/event.h"
++#include "../../src/net.h"
++#include "../../src/node.h"
++#include "../../src/protocol.h"
++#include "../../src/random.h"
++#include "../../src/route.h"
++
++/* Keep the real request parser, session state machine, signatures and packet
++   receive callback. Only transport and final packet routing are substituted.
++   Queuing both initial requests before delivery forces a crossed startup
++   without relying on process scheduling or adding hooks to the daemon. */
++typedef struct message {
++	struct message *next;
++	node_t *from, *to;
++	bool request;
++	size_t len;
++	uint8_t bytes[];
++} message;
++
++static node_t *a, *b;
++static message *head, *tail;
++static unsigned routed[2];
++static const uint8_t payload[] = {
++	0x45, 0, 0, 24, 0, 1, 0, 0, 64, 17, 0, 0,
++	10, 0, 0, 1, 10, 0, 0, 2, 'd', 'a', 't', 'a',
++};
++
++static void enqueue(node_t *from, node_t *to, bool request, const void *data, size_t len) {
++	message *m = malloc(sizeof(*m) + len + (request ? 1 : 0));
++	assert_non_null(m);
++	*m = (message) {.from = from, .to = to, .request = request, .len = len};
++	memcpy(m->bytes, data, len);
++
++	if(request) {
++		m->bytes[len] = 0;
++	}
++
++	if(tail) {
++		tail->next = m;
++	} else {
++		head = m;
++	}
++
++	tail = m;
++}
++
++bool __wrap_send_request(connection_t *c, const char *format, ...);
++bool __wrap_send_sptps_data(node_t *to, node_t *from, int type, const void *data, size_t len);
++bool __wrap_send_udp_info(node_t *from, node_t *to);
++bool __wrap_send_mtu_info(node_t *from, node_t *to, int mtu);
++void __wrap_route(node_t *source, vpn_packet_t *packet);
++
++bool __wrap_send_request(connection_t *c, const char *format, ...) {
++	char text[4096];
++	va_list args;
++	va_start(args, format);
++	int len = vsnprintf(text, sizeof(text), format, args);
++	va_end(args);
++	assert_true(len > 0 && (size_t)len < sizeof(text));
++	enqueue(myself, c->node, true, text, (size_t)len);
++	return true;
++}
++
++bool __wrap_send_sptps_data(node_t *to, node_t *from, int type, const void *data, size_t len) {
++	(void)type;
++	enqueue(from, to, false, data, len);
++	return true;
++}
++
++bool __wrap_send_udp_info(node_t *from, node_t *to) {
++	(void)from;
++	(void)to;
++	return true;
++}
++
++bool __wrap_send_mtu_info(node_t *from, node_t *to, int mtu) {
++	(void)from;
++	(void)to;
++	(void)mtu;
++	return true;
++}
++
++void __wrap_route(node_t *source, vpn_packet_t *packet) {
++	assert_ptr_equal(source, myself == a ? b : a);
++	assert_int_equal(packet->len, 14 + sizeof(payload));
++	assert_memory_equal(DATA(packet) + 14, payload, sizeof(payload));
++	routed[myself == a ? 0 : 1]++;
++}
++
++static bool deliver_one(void) {
++	assert_non_null(head);
++	message *m = head;
++	head = m->next;
++
++	if(!head) {
++		tail = NULL;
++	}
++
++	myself = m->to;
++	bool accepted;
++
++	if(m->request) {
++		accepted = req_key_h(myself->connection, (const char *)m->bytes);
++	} else {
++		accepted = sptps_receive_data(&m->from->sptps, m->bytes, m->len) == m->len;
++	}
++
++	free(m);
++	return accepted;
++}
++
++static void pump(void) {
++	unsigned count = 0;
++
++	while(head) {
++		assert_true(++count < 100);
++		assert_true(deliver_one());
++	}
++}
++
++static void assert_ready_and_deliver(void) {
++	assert_true(a->status.validkey && b->status.validkey);
++	assert_false(a->status.waitingforkey || b->status.waitingforkey);
++	assert_int_equal(a->sptps.state, SPTPS_SECONDARY_KEX);
++	assert_int_equal(b->sptps.state, SPTPS_SECONDARY_KEX);
++	assert_true(a->sptps.instate && a->sptps.outstate);
++	assert_true(b->sptps.instate && b->sptps.outstate);
++	unsigned before_a = routed[0], before_b = routed[1];
++	myself = a;
++	assert_true(sptps_send_record(&b->sptps, 0, payload, sizeof(payload)));
++	myself = b;
++	assert_true(sptps_send_record(&a->sptps, 0, payload, sizeof(payload)));
++	pump();
++	assert_int_equal(routed[0], before_a + 1);
++	assert_int_equal(routed[1], before_b + 1);
++}
++
++static void start(node_t *initiator, node_t *peer) {
++	myself = initiator;
++	assert_true(send_req_key(peer));
++}
++
++static void crossed_start(bool reverse_delivery) {
++	start(a, b);
++	start(b, a);
++	assert_true(a->sptps.initiator && b->sptps.initiator);
++	assert_int_equal(a->sptps.state, SPTPS_KEX);
++	assert_int_equal(b->sptps.state, SPTPS_KEX);
++	assert_non_null(head);
++	assert_ptr_equal(head->next, tail);
++
++	if(reverse_delivery) {
++		message *first = head;
++		head = tail;
++		head->next = first;
++		first->next = NULL;
++		tail = first;
++	}
++
++	pump();
++	assert_ready_and_deliver();
++	/* The smaller node's outgoing session is stored on its peer node. */
++	assert_true(b->sptps.initiator);
++	assert_false(a->sptps.initiator);
++}
++
++static void test_crossed_forward(void **state) {
++	(void)state;
++	crossed_start(false);
++}
++
++static void test_crossed_reverse(void **state) {
++	(void)state;
++	crossed_start(true);
++}
++
++static void test_smaller_only(void **state) {
++	(void)state;
++	start(a, b);
++	pump();
++	assert_ready_and_deliver();
++}
++
++static void test_larger_only(void **state) {
++	(void)state;
++	start(b, a);
++	pump();
++	assert_ready_and_deliver();
++}
++
++static void test_established_initiator_accepts_peer_restart(void **state) {
++	(void)state;
++	start(a, b);
++	pump();
++	assert_ready_and_deliver();
++	assert_true(b->sptps.initiator);
++	/* A fresh request from the larger peer must replace the established
++	   initiator's session; arbitration applies only to initial crossings. */
++	start(b, a);
++	pump();
++	assert_ready_and_deliver();
++	assert_false(b->sptps.initiator);
++	assert_true(a->sptps.initiator);
++}
++
++static void test_sig_initiator_accepts_peer_restart(void **state) {
++	(void)state;
++	start(a, b);
++	assert_true(deliver_one()); /* A's initial request makes B a responder. */
++	assert_true(deliver_one()); /* B's reply advances A to SIG. */
++	assert_int_equal(b->sptps.state, SPTPS_SIG);
++	assert_false(b->sptps.instate || b->sptps.outstate);
++	start(b, a); /* B loses its first context and starts a fresh session. */
++	/* A's queued signature belongs to the discarded session. The real
++	   record parser rejects its sequence number without advancing B. */
++	assert_false(deliver_one());
++	pump();
++	assert_ready_and_deliver();
++	assert_false(b->sptps.initiator);
++	assert_true(a->sptps.initiator);
++}
++
++static int setup(void **state) {
++	(void)state;
++	experimental = true;
++	routing_mode = RMODE_ROUTER;
++	now.tv_sec = 100;
++	routed[0] = routed[1] = 0;
++	a = new_node("start_a");
++	b = new_node("start_b");
++	node_t *nodes[] = {a, b};
++
++	for(unsigned i = 0; i < 2; i++) {
++		node_t *n = nodes[i];
++		n->ecdsa = ecdsa_generate();
++		assert_non_null(n->ecdsa);
++		n->connection = calloc(1, sizeof(*n->connection));
++		assert_non_null(n->connection);
++		n->connection->ecdsa = n->ecdsa;
++		n->connection->node = n;
++		n->nexthop = n;
++		n->status.reachable = true;
++		n->status.sptps = true;
++		/* Real receive_sptps_record() still sets validkey/waitingforkey;
++		   socket discovery is outside this request-arbitration fixture. */
++		n->options = OPTION_TCPONLY;
++		node_add(n);
++	}
++
++	return 0;
++}
++
++static int teardown(void **state) {
++	(void)state;
++
++	while(head) {
++		message *next = head->next;
++		free(head);
++		head = next;
++	}
++
++	tail = NULL;
++	free(a->connection);
++	free(b->connection);
++	a->connection = b->connection = NULL;
++	exit_nodes();
++	myself = a = b = NULL;
++	return 0;
++}
++
++int main(void) {
++	random_init();
++	crypto_init();
++	sptps_log = sptps_log_quiet;
++	const struct CMUnitTest tests[] = {
++		cmocka_unit_test_setup_teardown(test_crossed_forward, setup, teardown),
++		cmocka_unit_test_setup_teardown(test_crossed_reverse, setup, teardown),
++		cmocka_unit_test_setup_teardown(test_smaller_only, setup, teardown),
++		cmocka_unit_test_setup_teardown(test_larger_only, setup, teardown),
++		cmocka_unit_test_setup_teardown(test_established_initiator_accepts_peer_restart, setup, teardown),
++		cmocka_unit_test_setup_teardown(test_sig_initiator_accepts_peer_restart, setup, teardown),
++	};
++	int result = cmocka_run_group_tests(tests, NULL, NULL);
++	random_exit();
++	return result;
++}

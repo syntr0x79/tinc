@@ -2,6 +2,15 @@ inc_conf = include_directories('include')
 
 cdata = configuration_data()
 
+subnet_cache_size = get_option('subnet_cache_size')
+if subnet_cache_size not in [256, 512, 1024, 2048, 4096, 8192, 16384,
+                            32768, 65536, 131072, 262144, 524288, 1048576]
+  error('subnet_cache_size must be a power of two')
+endif
+cdata.set('SUBNET_HASH_SIZE', subnet_cache_size)
+cdata.set('UDP_BATCH_SIZE', get_option('udp_batch_size'))
+cdata.set('ENABLE_UDP_OFFLOAD', (os_name == 'linux' and get_option('udp_offload')) ? 1 : 0)
+
 cdata.set_quoted('PACKAGE', meson.project_name())
 cdata.set_quoted('VERSION', meson.project_version())
 cdata.set_quoted('CONFDIR', dir_sysconf)
@@ -10,6 +19,14 @@ cdata.set_quoted('LOCALSTATEDIR', dir_local_state)
 cdata.set_quoted('SBINDIR', dir_sbin)
 
 cdata.set('HAVE_' + os_name.to_upper(), 1)
+
+if not get_option('client_hooks')
+  cdata.set('DISABLE_CLIENT_HOOKS', 1)
+endif
+
+if get_option('wintun') and os_name != 'windows'
+  error('wintun is only supported on Windows')
+endif
 
 foreach attr : ['malloc', 'nonnull', 'warn_unused_result', 'packed', 'format']
   if cc.has_function_attribute(attr)
@@ -134,6 +151,17 @@ src_lib_common = [
   'version.c',
   'xoshiro.c',
 ]
+
+if get_option('socket_guard')
+  if os_name == 'windows'
+    src_lib_common += 'client/socket_guard_windows.c'
+  elif os_name in ['linux', 'android', 'darwin', 'freebsd', 'openbsd', 'netbsd', 'dragonfly']
+    src_lib_common += 'client/socket_guard.c'
+  else
+    error('socket_guard requires Unix descriptor passing or Windows')
+  endif
+  cdata.set('ENABLE_SOCKET_GUARD', 1)
+endif
 
 src_tinc = [
   'fsck.c',

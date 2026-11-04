@@ -30,11 +30,16 @@
 #include "logger.h"
 #include "net.h"
 #include "route.h"
+#include "utils.h"
 
 struct unix_socket_addr {
 	size_t size;
 	struct sockaddr_un addr;
 };
+
+#ifdef HAVE_LINUX
+static bool device_socket;
+#endif
 
 static int read_fd(int socket) {
 	char iobuf;
@@ -171,6 +176,16 @@ static bool setup_device(void) {
 		return false;
 	}
 
+#ifdef HAVE_LINUX
+	/* Socket descriptors can be drained with MSG_DONTWAIT even if the owner
+	   supplied a blocking fd. Do not change shared open-file description flags.
+	   Do not drain non-socket descriptors: their owner can change shared flags
+	   after a check, making a supposedly nonblocking read block the daemon. */
+	int socket_type;
+	socklen_t socket_type_len = sizeof(socket_type);
+	device_socket = getsockopt(device_fd, SOL_SOCKET, SO_TYPE, &socket_type, &socket_type_len) == 0;
+#endif
+
 	logger(DEBUG_ALWAYS, LOG_INFO, "fd/%d adapter set up.", device_fd);
 
 	return true;
@@ -205,11 +220,33 @@ static inline void set_etherheader(vpn_packet_t *packet, uint16_t ethertype) {
 	DATA(packet)[ETH_HLEN - ETHER_TYPE_LEN + 1] = ethertype & 0xFF;
 }
 
-static bool read_packet(vpn_packet_t *packet) {
-	ssize_t lenin = read(device_fd, DATA(packet) + ETH_HLEN, MTU - ETH_HLEN);
+static bool read_packet_impl(vpn_packet_t *packet, bool nonblocking) {
+	ssize_t lenin;
+#ifdef HAVE_LINUX
+
+	if(nonblocking && device_socket) {
+		lenin = recv(device_fd, DATA(packet) + ETH_HLEN, MTU - ETH_HLEN, MSG_DONTWAIT);
+	} else
+#else
+	(void)nonblocking;
+
+#endif
+	{
+		lenin = read(device_fd, DATA(packet) + ETH_HLEN, MTU - ETH_HLEN);
+	}
 
 	if(lenin <= 0) {
-		logger(DEBUG_ALWAYS, LOG_ERR, "Error while reading from fd/%d: %s!", device_fd, strerror(errno));
+		const int read_errno = errno;
+#ifdef HAVE_LINUX
+
+		if(lenin < 0 && sockwouldblock(read_errno)) {
+			return false;
+		}
+
+#endif
+
+		logger(DEBUG_ALWAYS, LOG_ERR, "Error while reading from fd/%d: %s!", device_fd, strerror(read_errno));
+		errno = read_errno;
 		return false;
 	}
 
@@ -217,6 +254,7 @@ static bool read_packet(vpn_packet_t *packet) {
 
 	if(ethertype == ETH_P_MAX) {
 		logger(DEBUG_TRAFFIC, LOG_ERR, "Unknown IP version while reading packet from fd/%d!", device_fd);
+		errno = EINVAL;
 		return false;
 	}
 
@@ -227,6 +265,23 @@ static bool read_packet(vpn_packet_t *packet) {
 
 	return true;
 }
+
+static bool read_packet(vpn_packet_t *packet) {
+	return read_packet_impl(packet, false);
+}
+
+#ifdef HAVE_LINUX
+static bool read_nonblocking_packet(vpn_packet_t *packet) {
+	if(!device_socket) {
+		/* There is no race-free per-call nonblocking read for an arbitrary
+		   shared descriptor. The ordinary readiness-driven read still works. */
+		errno = EAGAIN;
+		return false;
+	}
+
+	return read_packet_impl(packet, true);
+}
+#endif
 
 static bool write_packet(vpn_packet_t *packet) {
 	logger(DEBUG_TRAFFIC, LOG_DEBUG, "Writing packet of %d bytes to fd/%d.", packet->len, device_fd);
@@ -244,4 +299,7 @@ const devops_t fd_devops = {
 	.close = close_device,
 	.read = read_packet,
 	.write = write_packet,
+#ifdef HAVE_LINUX
+	.read_nonblocking = read_nonblocking_packet,
+#endif
 };

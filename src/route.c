@@ -458,7 +458,7 @@ static void clamp_mss(const node_t *source, const node_t *via, vpn_packet_t *pac
 			continue;
 		}
 
-		if(DATA(packet)[start + 21] != 4) {
+		if(DATA(packet)[start + 21 + i] != 4) {
 			break;
 		}
 

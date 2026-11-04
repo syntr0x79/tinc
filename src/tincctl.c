@@ -1055,7 +1055,9 @@ static int cmd_stop(int argc, char *argv[]) {
 		return 1;
 	}
 
-#ifdef HAVE_WINDOWS
+#if defined(HAVE_WINDOWS) && defined(DISABLE_CLIENT_HOOKS)
+	return stop_tincd() ? EXIT_SUCCESS : EXIT_FAILURE;
+#elif defined(HAVE_WINDOWS)
 	return remove_service() ? EXIT_SUCCESS : EXIT_FAILURE;
 #else
 
@@ -1699,6 +1701,7 @@ const var_t variables[] = {
 	{"GraphDumpFile", VAR_SERVER | VAR_OBSOLETE},
 	{"Hostnames", VAR_SERVER},
 	{"IffOneQueue", VAR_SERVER},
+	{"IffNapi", VAR_SERVER},
 	{"Interface", VAR_SERVER},
 	{"InvitationExpire", VAR_SERVER},
 	{"KeyExpire", VAR_SERVER | VAR_SAFE},

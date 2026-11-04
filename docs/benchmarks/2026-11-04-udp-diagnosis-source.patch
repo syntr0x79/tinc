@@ -1,0 +1,514 @@
+diff --git a/test/benchmark/tun_environment.py b/test/benchmark/tun_environment.py
+new file mode 100644
+index 00000000..33ca710f
+--- /dev/null
++++ b/test/benchmark/tun_environment.py
+@@ -0,0 +1,128 @@
++#!/usr/bin/env python3
++"""Check benchmark guards and socket attribution without a network workload."""
++
++import importlib.util
++from contextlib import ExitStack
++from pathlib import Path
++from types import SimpleNamespace
++import unittest
++from unittest.mock import patch
++
++source = Path(__file__).resolve().parents[1] / "network" / "tun_benchmark.py"
++spec = importlib.util.spec_from_file_location("tun_benchmark", source)
++benchmark = importlib.util.module_from_spec(spec)
++spec.loader.exec_module(benchmark)
++
++
++class EnvironmentTests(unittest.TestCase):
++    def test_affected_boundaries_and_workloads(self):
++        cases = (
++            ("iperf 3.12 (cJSON 1.7.15)", True, "1G", True),
++            ("iperf 3.16 (cJSON 1.7.15)", True, "0", False),
++            ("iperf 3.16-1build2", True, "1G", False),
++            ("iperf 3.17.1 (cJSON 1.7.15)", True, "1G", False),
++            ("iperf 3.17.1", False, "3G", False),
++            ("iperf 3.16", False, "0", True),
++            ("iperf 3.17.1", False, "0M", True),
++            ("iperf 3.17.1", False, "0.0", True),
++            ("iperf 3.18 (cJSON 1.7.15)", True, "1G", True),
++            ("iperf 3.18", False, "3G", True),
++        )
++        for text, udp, rate, allowed in cases:
++            with self.subTest(version=text, udp=udp, rate=rate):
++                result = benchmark.assess_iperf_version(text, udp, rate)
++                self.assertEqual(result["allowed"], allowed)
++                self.assertFalse(result["override_requested"])
++                self.assertFalse(result["override_used"])
++
++    def test_explicit_override_remains_visible(self):
++        result = benchmark.assess_iperf_version("iperf 3.17.1", True, "0", True)
++        self.assertTrue(result["allowed"])
++        self.assertTrue(result["upstream_cpu_issues_affected_version"])
++        self.assertTrue(result["override_requested"])
++        self.assertTrue(result["override_used"])
++        self.assertEqual(result["parsed_version"], [3, 17, 1])
++        result = benchmark.assess_iperf_version("iperf 3.18", True, "1G", True)
++        self.assertTrue(result["override_requested"])
++        self.assertFalse(result["override_used"])
++
++    def test_unrecognized_version_is_not_certified(self):
++        result = benchmark.assess_iperf_version("local instrument", True, "1G")
++        self.assertIsNone(result["parsed_version"])
++        self.assertIsNone(result["upstream_cpu_issues_affected_version"])
++
++    def test_guards_fail_before_namespace_commands(self):
++        args = SimpleNamespace(
++            latency_ping=False,
++            ping_cpu=None,
++            cpu_affinity=None,
++            tinc="/unused/tinc",
++            tincd="/unused/tincd",
++            peer_tincd=None,
++            udp=True,
++            bandwidth="1G",
++            allow_affected_iperf=False,
++            pacing_timer_us=None,
++        )
++        cases = (
++            ("iperf 3.16", True, "1G", None, "--allow-affected-iperf", False),
++            ("iperf 3.18", True, "1G", 100, "no --pacing-timer", True),
++            ("iperf 3.18", True, "1G", None, "namespace setup sentinel", False),
++            ("iperf 3.16", False, "0", None, "namespace setup sentinel", False),
++        )
++        for version, udp, bandwidth, pacing, message, checked_help in cases:
++            with self.subTest(version=version, udp=udp, pacing=pacing):
++                args.udp, args.bandwidth, args.pacing_timer_us = udp, bandwidth, pacing
++                with ExitStack() as stack:
++                    for context in (
++                        patch.object(benchmark.sys, "platform", "linux"),
++                        patch.object(
++                            benchmark.os, "geteuid", return_value=0, create=True
++                        ),
++                        patch.object(
++                            benchmark.shutil, "which", return_value="/unused/tool"
++                        ),
++                        patch.object(benchmark.Path, "exists", return_value=True),
++                        patch.object(
++                            benchmark,
++                            "measurement_environment",
++                            return_value={"tools": {"iperf3": version}},
++                        ),
++                        patch.object(
++                            benchmark.uuid,
++                            "uuid4",
++                            side_effect=RuntimeError("namespace setup sentinel"),
++                        ),
++                    ):
++                        stack.enter_context(context)
++                    command = stack.enter_context(
++                        patch.object(
++                            benchmark,
++                            "command",
++                            return_value=SimpleNamespace(stdout="usage", stderr=""),
++                        )
++                    )
++                    with self.assertRaisesRegex(RuntimeError, message):
++                        benchmark.run(args)
++                    if checked_help:
++                        command.assert_called_once_with(
++                            "iperf3", "--help", check=False, timeout=5
++                        )
++                    else:
++                        command.assert_not_called()
++
++    def test_socket_drops_require_inode_ownership(self):
++        header = "sl local_address rem_address st tx_queue:rx_queue tr tm retr uid timeout inode ref ptr drops\n"
++        row = "1: 0200FD0A:3B61 0100FD0A:ABCD 01 00000000:00001000 00:00000000 00000000 0 0 1234 2 0000000000000000 987\n"
++        owner = {"role": "iperf_server", "pid": 42, "fd": 5}
++        records = benchmark.parse_proc_udp(header + row, "ipv4", {1234: [owner]})
++        self.assertEqual(records[0]["attribution"], "application")
++        self.assertEqual(records[0]["drops"], 987)
++        self.assertEqual(records[0]["rx_queue_bytes"], 4096)
++        unowned = benchmark.parse_proc_udp(header + row, "ipv4", {})
++        self.assertEqual(unowned[0]["attribution"], "unattributed")
++        self.assertEqual(benchmark.parse_proc_udp(header + "bad row", "ipv4", {}), [])
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/test/meson.build b/test/meson.build
+index a2a1009c..2453f5ee 100644
+--- a/test/meson.build
++++ b/test/meson.build
+@@ -1,4 +1,6 @@
+ if python.found()
++  test('tun_environment', python,
++    args: files('benchmark/tun_environment.py'), suite: 'fork', timeout: 10)
+   if not get_option('socket_guard') and get_option('client_hooks')
+     subdir('integration')
+   endif
+diff --git a/test/network/tun_benchmark.py b/test/network/tun_benchmark.py
+index be4e63a7..0e1ffe40 100644
+--- a/test/network/tun_benchmark.py
++++ b/test/network/tun_benchmark.py
+@@ -43,9 +43,38 @@ def binary_sha256(filename):
+     return digest.hexdigest()
+ 
+ 
++def assess_iperf_version(version_text, udp, bandwidth, allow_affected=False):
++    """Identify specific upstream CPU issues, allowing auditable diagnostics."""
++    match = re.search(r"\biperf(?:3)?\s+(\d+)\.(\d+)(?:\.(\d+))?", version_text)
++    version = tuple(int(part or 0) for part in match.groups()) if match else None
++    # Accept equivalent unlimited spellings (0, 0M, 0.0) without turning this
++    # check into a second parser for all of iperf's bitrate/burst syntax.
++    number = re.match(r"^[+-]?(?:\d+(?:\.\d*)?|\.\d+)", bandwidth)
++    limited = float(number[0]) != 0 if number else True
++    affected = version[:2] in ((3, 16), (3, 17)) if version else None
++    sensitive = udp or limited
++    risk = bool(affected and sensitive)
++    return {
++        "parsed_version": list(version) if version else None,
++        "upstream_cpu_issues_affected_version": affected,
++        "sensitive_workload": sensitive,
++        "workload": "udp" if udp else "paced_tcp" if limited else "unpaced_tcp",
++        "override_requested": allow_affected,
++        "override_used": risk and allow_affected,
++        "allowed": not risk or allow_affected,
++        "fixed_upstream_release": "3.18",
++        "scope": "specific upstream UDP receiver and rate-limited sender CPU issues; vendor backports may differ; unrecognized versions are not certified",
++        "sources": [
++            "https://github.com/esnet/iperf/pull/1708",
++            "https://github.com/esnet/iperf/issues/1741",
++        ],
++    }
++
++
+ def measurement_environment(tinc, tincd, peer_tincd):
+     """Record host tools and VM resources; these do not identify build flags."""
+     tools = {}
++    iperf_executable = shutil.which("iperf3")
+     for name, arguments in (
+         ("iperf3", ["iperf3", "--version"]),
+         ("iproute2", ["ip", "-Version"]),
+@@ -93,6 +122,12 @@ def measurement_environment(tinc, tincd, peer_tincd):
+         "machine": platform.machine(),
+         "python": platform.python_version(),
+         "tools": tools,
++        "iperf3_executable": {
++            "path": str(Path(iperf_executable).resolve()) if iperf_executable else None,
++            "sha256": binary_sha256(iperf_executable) if iperf_executable else None,
++            "version": tools.get("iperf3"),
++            "scope": "PATH-resolved launch file; use an installed ELF executable rather than a libtool wrapper for a binary fingerprint",
++        },
+         "resources": resources,
+         "binaries_sha256": {
+             "tinc": binary_sha256(tinc),
+@@ -165,7 +200,112 @@ def process_scheduler(process):
+     return result
+ 
+ 
+-def measured_client(arguments, timeout, processes, cpu):
++def parse_proc_udp(text, family, owners):
++    """Keep socket-local queue/drop counters and attribute only known inodes."""
++    sockets = []
++    for line in text.splitlines()[1:]:
++        fields = line.split()
++        if len(fields) < 10:
++            continue
++        try:
++            local_address, local_port = fields[1].rsplit(":", 1)
++            remote_address, remote_port = fields[2].rsplit(":", 1)
++            transmit, receive = fields[4].split(":", 1)
++            inode = int(fields[9])
++            socket_owners = owners.get(inode, [])
++            local_port, remote_port = int(local_port, 16), int(remote_port, 16)
++            role = "unattributed"
++            if any(owner["role"].startswith("iperf_") for owner in socket_owners) and (
++                local_port == 15201 or remote_port == 15201
++            ):
++                role = "application"
++            elif (
++                any(owner["role"].startswith("daemon_") for owner in socket_owners)
++                and local_port == 16550
++            ):
++                role = "vpn"
++            sockets.append(
++                {
++                    "family": family,
++                    "local_address_hex": local_address,
++                    "local_port": local_port,
++                    "remote_address_hex": remote_address,
++                    "remote_port": remote_port,
++                    "inode": inode,
++                    "owners": socket_owners,
++                    "attribution": role,
++                    "tx_queue_bytes": int(transmit, 16),
++                    "rx_queue_bytes": int(receive, 16),
++                    "drops": int(fields[-1]) if len(fields) >= 13 else None,
++                    "raw": line,
++                }
++            )
++        except (ValueError, IndexError):
++            # Preserve the raw table even if a kernel changes its row format.
++            continue
++    return sockets
++
++
++def sample_udp_sockets(namespace, namespace_pid, roles, started):
++    """One bounded live snapshot; completed tests no longer expose app sockets."""
++    sample = {
++        "namespace": namespace,
++        "namespace_pid": namespace_pid,
++        "pids": roles,
++        "epoch_seconds": time.time(),
++        "elapsed_from_client_start_seconds": time.monotonic() - started,
++        "proc_tables": {},
++        "sockets": [],
++        "errors": [],
++    }
++    owners = {}
++    for role, pid in roles.items():
++        try:
++            descriptors = list(Path(f"/proc/{pid}/fd").iterdir())
++        except OSError as error:
++            sample["errors"].append(f"{role} descriptors: {error}")
++            continue
++        for descriptor in descriptors:
++            try:
++                match = re.fullmatch(r"socket:\[(\d+)\]", os.readlink(descriptor))
++                if match:
++                    owners.setdefault(int(match[1]), []).append(
++                        {"role": role, "pid": pid, "fd": int(descriptor.name)}
++                    )
++            except (OSError, ValueError):
++                continue
++    for name, family in (("udp", "ipv4"), ("udp6", "ipv6")):
++        try:
++            raw = Path(f"/proc/{namespace_pid}/net/{name}").read_text()
++            sample["proc_tables"][name] = raw
++            sample["sockets"].extend(parse_proc_udp(raw, family, owners))
++        except OSError as error:
++            sample["errors"].append(f"{name}: {error}")
++    arguments = [
++        "ip",
++        "netns",
++        "exec",
++        namespace,
++        "ss",
++        "-u",
++        "-a",
++        "-n",
++        "-m",
++        "-p",
++        "-e",
++    ]
++    sample["ss_command"] = arguments
++    try:
++        response = command(*arguments, check=False, timeout=2)
++        sample["ss_stdout"] = response.stdout
++        sample["ss_stderr"] = response.stderr
++        sample["ss_returncode"] = response.returncode
++    except (OSError, subprocess.SubprocessError) as error:
++        sample["errors"].append(f"ss: {error}")
++    return sample
++
++
++def measured_client(arguments, timeout, processes, cpu, udp_observation=None):
+     """Retain the client PID long enough to inspect its actual CPU mask."""
+     command_start = {
+         "epoch_seconds": time.time(),
+@@ -185,7 +325,33 @@ def measured_client(arguments, timeout, processes, cpu):
+                 break
+             time.sleep(0.001)
+             state = process_scheduler(process)
+-        stdout, stderr = process.communicate(timeout=timeout)
++        if udp_observation is None:
++            stdout, stderr = process.communicate(timeout=timeout)
++        else:
++            # communicate() can be resumed after TimeoutExpired. Sampling here
++            # needs no background thread, and every diagnostic child is bounded.
++            deadline = time.monotonic() + timeout
++            udp_observation["client_pid"] = process.pid
++            try:
++                stdout, stderr = process.communicate(timeout=min(2, timeout))
++                udp_observation["note"] = "client finished before the live sample"
++            except subprocess.TimeoutExpired:
++                roles = {
++                    **udp_observation["roles"],
++                    "iperf_client": process.pid,
++                }
++                for namespace, namespace_pid in udp_observation["namespace_processes"]:
++                    udp_observation["samples"].append(
++                        sample_udp_sockets(
++                            namespace,
++                            namespace_pid or process.pid,
++                            roles,
++                            command_start["monotonic_seconds"],
++                        )
++                    )
++                stdout, stderr = process.communicate(
++                    timeout=max(0.001, deadline - time.monotonic())
++                )
+         return (
+             subprocess.CompletedProcess(arguments, process.returncode, stdout, stderr),
+             state,
+@@ -569,6 +735,28 @@ def run(args):
+     tinc, tincd = str(Path(args.tinc).resolve()), str(Path(args.tincd).resolve())
+     peer_tincd = str(Path(args.peer_tincd).resolve()) if args.peer_tincd else tincd
+     environment = measurement_environment(tinc, tincd, peer_tincd)
++    version_guard = assess_iperf_version(
++        environment["tools"].get("iperf3", ""),
++        args.udp,
++        args.bandwidth,
++        args.allow_affected_iperf,
++    )
++    environment["iperf3_version_guard"] = version_guard
++    if not version_guard["allowed"]:
++        raise RuntimeError(
++            "iperf3 3.16/3.17.x can distort UDP and paced TCP results through "
++            "upstream CPU issues fixed in 3.18. Use iperf3 >=3.18, or pass "
++            "--allow-affected-iperf only for diagnostics or a verified vendor "
++            "backport. The override and version risk will be recorded."
++        )
++    if args.pacing_timer_us is not None:
++        help_result = command("iperf3", "--help", check=False, timeout=5)
++        if "--pacing-timer" not in help_result.stdout + help_result.stderr:
++            raise RuntimeError(
++                "--pacing-timer-us was requested, but this iperf3 CLI has no "
++                "--pacing-timer option. Omit this control or select a version "
++                "that supports it."
++            )
+     token = uuid.uuid4().hex[:8]
+     namespaces = [f"tinc-{token}-a", f"tinc-{token}-b"]
+     interfaces = [f"ta{token}", f"tb{token}"]
+@@ -805,6 +993,10 @@ def run(args):
+                 ]
+             elif args.bandwidth != "0":
+                 flags += ["-b", args.bandwidth]
++            if args.socket_buffer is not None:
++                flags += ["-w", args.socket_buffer]
++            if args.pacing_timer_us is not None:
++                flags += ["--pacing-timer", str(args.pacing_timer_us)]
+             udp_before = [udp_statistics(tinc, directory) for directory in directories]
+             for directory in directories:
+                 command(tinc, "-c", str(directory), "debug", "0")
+@@ -831,11 +1023,28 @@ def run(args):
+             )
+             before = cpu_seconds(daemons)
+             start = time.monotonic()
++            udp_observation = (
++                {
++                    "roles": {
++                        **{role: process.pid for role, process in daemon_roles.items()},
++                        "iperf_server": server.pid,
++                    },
++                    "namespace_processes": [
++                        (namespaces[0], None),
++                        (namespaces[1], server.pid),
++                    ],
++                    "samples": [],
++                    "scope": "one live snapshot per namespace near client start +2s; diagnostic commands execute during the measured interval",
++                }
++                if args.sample_udp_sockets
++                else None
++            )
+             measured, client_scheduler, command_start = measured_client(
+                 client + flags,
+                 args.seconds + 30,
+                 processes,
+                 affinity[2] if affinity else None,
++                udp_observation,
+             )
+             wall = time.monotonic() - start
+             cpu = cpu_seconds(daemons) - before
+@@ -875,6 +1084,35 @@ def run(args):
+                     "VPN transport degraded during measurement: "
+                     + json.dumps(states_after)
+                 )
++            udp_deltas = [
++                counter_delta(before_stats, after_stats)
++                for before_stats, after_stats in zip(udp_before, udp_stats)
++            ]
++            transport_counts = []
++            for index in range(2):
++                sent = udp_deltas[index].get("sent")
++                aggregate = udp_deltas[1 - index].get("gro_packets")
++                plain = udp_deltas[1 - index].get("gro_plain_packets")
++                received = (
++                    aggregate + plain
++                    if aggregate is not None
++                    and plain is not None
++                    and udp_deltas[1 - index].get("gro_recv_calls", 0) > 0
++                    else None
++                )
++                transport_counts.append(
++                    {
++                        "sender": names[index],
++                        "receiver": names[1 - index],
++                        "sent_logical_records": sent,
++                        "received_logical_records": received,
++                        "difference": (
++                            sent - received
++                            if sent is not None and received is not None
++                            else None
++                        ),
++                    }
++                )
+             result = {
+                 "benchmark": "kernel-tun-iperf3",
+                 "direction": "reverse" if args.reverse else "forward",
+@@ -885,6 +1123,9 @@ def run(args):
+                 "tun_qdisc_requested": args.tun_qdisc,
+                 "application_bandwidth_requested": args.bandwidth,
+                 "application_bandwidth_scope": "iperf target per stream; 0 means unlimited",
++                "application_socket_buffer_requested": args.socket_buffer,
++                "iperf_pacing_timer_us_requested": args.pacing_timer_us,
++                "udp_socket_observation": udp_observation,
+                 "latency_ping": latency_result,
+                 "iperf_sender_rtt": iperf_sender_rtt(iperf, args.reverse),
+                 "vpn_transport": "tcp" if args.vpn_tcp_only else "udp",
+@@ -904,10 +1145,9 @@ def run(args):
+                 "udp_stats": udp_stats,
+                 "udp_stats_scope": "cumulative since daemon start, including warm-up and probes",
+                 "udp_stats_before": udp_before,
+-                "udp_stats_delta": [
+-                    counter_delta(before_stats, after_stats)
+-                    for before_stats, after_stats in zip(udp_before, udp_stats)
+-                ],
++                "udp_stats_delta": udp_deltas,
++                "udp_transport_record_counts": transport_counts,
++                "udp_transport_record_counts_scope": "logical UDP records including probes; receive count unavailable unless the GRO-safe reader was observed; receive counters precede authentication/application delivery; sequential snapshots differ slightly in time; not a wire/application loss percentage",
+                 "kernel_network_stats": kernel_stats,
+                 "kernel_network_stats_scope": "cumulative since namespace creation, including warm-up, probes and application traffic",
+                 "kernel_network_stats_before": kernel_before,
+@@ -1063,6 +1303,25 @@ if __name__ == "__main__":
+         default="0",
+         help="iperf TCP/UDP target rate per stream, 0 = unlimited",
+     )
++    parser.add_argument(
++        "--socket-buffer",
++        help="optional iperf -w socket buffer request, e.g. 200K; actual sizes are in iperf JSON",
++    )
++    parser.add_argument(
++        "--pacing-timer-us",
++        type=int,
++        help="optional iperf internal pacing interval in microseconds",
++    )
++    parser.add_argument(
++        "--sample-udp-sockets",
++        action="store_true",
++        help="diagnostic live app/VPN socket queues and drops near client start +2s; adds sampling overhead",
++    )
++    parser.add_argument(
++        "--allow-affected-iperf",
++        action="store_true",
++        help="explicit diagnostic/vendor-backport override for iperf3 3.16/3.17.x UDP or paced TCP; risk is recorded",
++    )
+     options = parser.parse_args()
+     if options.cpu_affinity is not None and (
+         len(set(options.cpu_affinity)) != 4
+@@ -1086,6 +1345,8 @@ if __name__ == "__main__":
+         )
+     if options.seconds < 1 or not 576 <= options.mtu <= 1400:
+         parser.error("--seconds must be positive; --mtu must be 576..1400")
++    if options.pacing_timer_us is not None and options.pacing_timer_us < 1:
++        parser.error("--pacing-timer-us must be positive")
+     if not 1 <= options.streams <= 128:
+         parser.error("--streams must be 1..128")
+     if options.packet_length is not None and (

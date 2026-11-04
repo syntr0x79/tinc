@@ -1,0 +1,42 @@
+name: Fork regression tests
+on: [push, pull_request]
+jobs:
+  linux:
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+        simd: [true, false]
+        poly1305_64: [true, false]
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install test dependencies
+        run: |
+          sudo apt-get update
+          sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y build-essential meson ninja-build pkg-config libcmocka-dev netbase iproute2 iperf3 iputils-ping
+      - name: Configure
+        run: >-
+          meson setup build --buildtype=release -Dcrypto=nolegacy
+          -Dudp_batch_size=${{ matrix.simd && matrix.poly1305_64 && 32 || 1 }}
+          -Dudp_offload=${{ matrix.poly1305_64 }}
+          -Dchacha_simd=${{ matrix.simd }} -Dpoly1305_64=${{ matrix.poly1305_64 }} -Ddocs=disabled -Dsystemd=disabled
+          -Dlzo=disabled -Dlz4=disabled -Dzlib=disabled -Dreadline=disabled
+          -Dcurses=disabled -Dvde=disabled --wrap-mode=nofallback
+      - name: Unit, crypto, client and real daemon tests
+        run: meson test -C build --suite unit --suite crypto --suite client --suite fork --print-errorlogs
+      - name: Isolated Linux TUN connectivity
+        if: matrix.simd && matrix.poly1305_64
+        timeout-minutes: 5
+        run: |
+          sudo modprobe tun
+          sudo python3 test/network/tun_benchmark.py --tinc "$PWD/build/src/tinc" --tincd "$PWD/build/src/tincd" --seconds 1 > tun-forward.json
+          sudo python3 test/network/tun_benchmark.py --tinc "$PWD/build/src/tinc" --tincd "$PWD/build/src/tincd" --seconds 1 --reverse > tun-reverse.json
+          sudo python3 test/network/tun_benchmark.py --tinc "$PWD/build/src/tinc" --tincd "$PWD/build/src/tincd" --seconds 1 --vpn-tcp-only > tun-tcp.json
+          sudo python3 test/network/tun_benchmark.py --tinc "$PWD/build/src/tinc" --tincd "$PWD/build/src/tincd" --seconds 1 --tun-napi --latency-ping > tun-napi.json
+      - name: Supervised client profile
+        run: |
+          meson configure build -Dsocket_guard=true -Dclient_hooks=false
+          meson compile -C build
+          meson test -C build --suite crypto --suite client --print-errorlogs

@@ -21,6 +21,9 @@ link_tincd = { 'lib': lib_tincd, 'dep': deps_tincd }
 # }
 
 tests = {
+  'buffer': {
+    'code': 'test_buffer.c',
+  },
   'dropin': {
     'code': 'test_dropin.c',
   },
@@ -43,6 +46,9 @@ tests = {
   },
   'subnet': {
     'code': 'test_subnet.c',
+  },
+  'subnet_cache': {
+    'code': 'test_subnet_cache.c',
   },
   'protocol': {
     'code': 'test_protocol.c',
@@ -68,6 +74,61 @@ tests = {
     'link': link_tinc,
   },
 }
+
+if os_name == 'linux' and can_wrap
+  tests += {'sptps_start': {
+    'code': 'test_sptps_start.c',
+    'mock': ['send_request', 'send_sptps_data', 'send_udp_info', 'send_mtu_info', 'route'],
+  }}
+  tests += {'udp_buffer': {
+    'code': 'test_udp_buffer.c',
+    'mock': ['setsockopt', 'getsockopt', 'logger'],
+  }}
+  tests += {'tun_napi': {
+    'code': 'test_tun_napi.c',
+    'mock': ['geteuid', 'fstatvfs', 'open', 'openat', 'ioctl', 'if_nametoindex',
+             'read', '__read_chk', 'write', 'close', 'open64', 'openat64', 'fstatvfs64',
+             'tun_pacing_setup', 'logger'],
+  }}
+  tests += {'tun_pacing': {
+    'code': 'test_tun_pacing.c',
+    'mock': ['socket', 'sendto', 'recvmsg', 'poll', '__poll_chk', 'clock_gettime', 'close'],
+  }}
+  tcp_output_mocks = ['send_request', 'send_meta', 'send_meta_raw']
+  if cdata.has('HAVE_SENDMMSG') and get_option('udp_batch_size') > 1
+    tcp_output_mocks += ['sendmmsg']
+  endif
+  tests += {'tcp_output': {
+    'code': 'test_tcp_output.c',
+    'mock': tcp_output_mocks,
+  }}
+  tests += {'linux_event': {
+    'code': 'test_linux_event.c',
+    'mock': ['epoll_create', 'epoll_ctl', 'epoll_wait', 'close', 'timeout_execute'],
+  }}
+  tests += {'device_drain': {
+    'code': 'test_device_drain.c',
+    'mock': ['route', 'sleep_millis', 'event_exit'],
+  }}
+endif
+
+if os_name == 'linux'
+  tests += {'fd_drain': {'code': 'test_fd_drain.c'}}
+endif
+
+if cdata.has('HAVE_SENDMMSG') and can_wrap and get_option('udp_batch_size') > 1
+  tests += {'udp_queue': {
+    'code': 'test_udp_queue.c',
+    'mock': ['sendmmsg', 'getsockopt'],
+  }}
+  if get_option('udp_offload')
+    tests += {'udp_offload': {
+      'code': 'test_udp_offload.c',
+      'mock': ['getsockopt', 'setsockopt', 'sendmsg', 'sendmmsg', 'sendto',
+               'recvmsg', 'recvmmsg'],
+    }}
+  endif
+endif
 
 env = ['CMOCKA_MESSAGE_OUTPUT=TAP']
 

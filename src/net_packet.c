@@ -49,6 +49,12 @@
 #include "ipv6.h"
 #include "logger.h"
 #include "net.h"
+#ifdef HAVE_SENDMMSG
+#include "linux/udp_queue.h"
+#endif
+#ifdef HAVE_LINUX
+#include "linux/udp_gro.h"
+#endif
 #include "netutl.h"
 #include "protocol.h"
 #include "random.h"
@@ -77,6 +83,7 @@ static void *lz4_state = NULL;
 #endif // HAVE_LZ4
 
 static void send_udppacket(node_t *, vpn_packet_t *);
+static void try_udp(node_t *);
 
 unsigned replaywin = 32;
 bool localdiscovery = true;
@@ -439,12 +446,11 @@ static bool receive_udppacket(node_t *n, vpn_packet_t *inpkt) {
 		n->status.udppacket = false;
 
 		if(!result) {
-			/* Uh-oh. It might be that the tunnel is stuck in some corrupted state,
-			   so let's restart SPTPS in case that helps. But don't do that too often
-			   to prevent storms, and because that would make life a little too easy
-			   for external attackers trying to DoS us. */
-			if(n->last_req_key < now.tv_sec - 10) {
-				logger(DEBUG_PROTOCOL, LOG_ERR, "Failed to decode raw TCP packet from %s (%s), restarting SPTPS", n->name, n->hostname);
+			/* Authenticated sequence gaps recover in the replay window. Only a
+			   spent key budget needs a replacement session. */
+			if(n->sptps.receive_error == SPTPS_RECEIVE_KEY_EXHAUSTED &&
+			                n->last_req_key < now.tv_sec - 10) {
+				logger(DEBUG_PROTOCOL, LOG_ERR, "SPTPS key limit reached for %s (%s), restarting SPTPS", n->name, n->hostname);
 				send_req_key(n);
 			}
 
@@ -654,9 +660,10 @@ bool receive_tcppacket_sptps(connection_t *c, const char *data, size_t len) {
 	/* If we're not the final recipient, relay the packet. */
 
 	if(to != myself) {
-		if(to->status.validkey) {
-			send_sptps_data(to, from, 0, data, len);
-		}
+		/* This record is already end-to-end encrypted by its origin. A
+		 * transit router does not need its own data session to the recipient
+		 * in order to forward it, especially over TCP-only meta links. */
+		send_sptps_data(to, from, 0, data, len);
 
 		try_tx(to, true);
 		return true;
@@ -665,10 +672,8 @@ bool receive_tcppacket_sptps(connection_t *c, const char *data, size_t len) {
 	/* The packet is for us */
 
 	if(!sptps_receive_data(&from->sptps, data, len)) {
-		/* Uh-oh. It might be that the tunnel is stuck in some corrupted state,
-		   so let's restart SPTPS in case that helps. But don't do that too often
-		   to prevent storms. */
-		if(from->last_req_key < now.tv_sec - 10) {
+		if(from->sptps.receive_error == SPTPS_RECEIVE_KEY_EXHAUSTED &&
+		                from->last_req_key < now.tv_sec - 10) {
 			logger(DEBUG_PROTOCOL, LOG_ERR, "Failed to decode raw TCP packet from %s (%s), restarting SPTPS", from->name, from->hostname);
 			send_req_key(from);
 		}
@@ -918,6 +923,10 @@ static void send_udppacket(node_t *n, vpn_packet_t *origpkt) {
 	}
 
 	if(priorityinheritance && origpriority != listen_socket[sock].priority) {
+#if defined(HAVE_SENDMMSG) && UDP_BATCH_SIZE > 1
+		/* Earlier SPTPS records must keep the socket's previous priority. */
+		udp_queue_flush();
+#endif
 		listen_socket[sock].priority = origpriority;
 
 		switch(sa->sa.sa_family) {
@@ -962,7 +971,31 @@ end:
 #endif
 }
 
+#if defined(HAVE_SENDMMSG) && UDP_BATCH_SIZE > 1
+static void udp_batch_error(const node_id_t *id, length_t original_length, int error) {
+	node_t *node = lookup_node_id(id);
+
+	if(!node) {
+		return;        /* Topology may have changed since enqueue. */
+	}
+
+	if(error == EMSGSIZE) {
+		reduce_mtu(node, (int)original_length - 1);
+	} else {
+		logger(DEBUG_TRAFFIC, LOG_WARNING, "Error sending queued UDP packet to %s (%s): %s", node->name, node->hostname, sockstrerror(error));
+	}
+}
+#endif
+
 bool send_sptps_data(node_t *to, node_t *from, int type, const void *data, size_t len) {
+#if defined(HAVE_SENDMMSG) && UDP_BATCH_SIZE > 1
+
+	/* Rekeys and probes must not overtake records already staged in this callback. */
+	if(type == SPTPS_HANDSHAKE || type == PKT_PROBE) {
+		udp_queue_flush();
+	}
+
+#endif
 	size_t origlen = len - SPTPS_DATAGRAM_OVERHEAD;
 	node_t *relay = (to->via != myself && (type == PKT_PROBE || origlen <= to->via->minmtu)) ? to->via : to->nexthop;
 	bool direct = from == myself && to == relay;
@@ -972,6 +1005,11 @@ bool send_sptps_data(node_t *to, node_t *from, int type, const void *data, size_
 	/* Send it via TCP if it is a handshake packet, TCPOnly is in use, this is a relay packet that the other node cannot understand, or this packet is larger than the MTU. */
 
 	if(type == SPTPS_HANDSHAKE || tcponly || (!direct && !relay_supported) || (type != PKT_PROBE && origlen > relay->minmtu)) {
+#if defined(HAVE_SENDMMSG) && UDP_BATCH_SIZE > 1
+		/* A larger record sent over TCP must not bypass staged UDP records. */
+		udp_queue_flush();
+#endif
+
 		if(type != SPTPS_HANDSHAKE && (to->nexthop->connection->options >> 24) >= 7) {
 			const size_t buflen = len + sizeof(to->id) + sizeof(from->id);
 			uint8_t *buf = alloca(buflen);
@@ -1005,6 +1043,35 @@ bool send_sptps_data(node_t *to, node_t *from, int type, const void *data, size_
 		overhead += sizeof(to->id) + sizeof(from->id);
 	}
 
+	const sockaddr_t *sa = NULL;
+	size_t sock;
+
+	if(relay->status.send_locally) {
+		choose_local_address(relay, &sa, &sock);
+	}
+
+	if(!sa) {
+		choose_udp_address(relay, &sa, &sock);
+	}
+
+#if defined(HAVE_SENDMMSG) && UDP_BATCH_SIZE > 1
+
+	if(type != PKT_PROBE && udp_queue_active()) {
+		node_id_t ids[2] = {0};
+
+		if(!direct) {
+			ids[0] = to->id;
+		}
+
+		ids[1] = from->id;
+		/* Build routing IDs in the queue-owned packet and copy the encrypted
+		   record once, instead of stack-copying it before queueing it. */
+		return udp_queue_enqueue(sock, listen_socket[sock].udp.fd, sa, &relay->id,
+		                         (length_t)origlen, ids, overhead, data, len);
+	}
+
+#endif
+
 	char *buf = alloca(len + overhead);
 	char *buf_ptr = buf;
 
@@ -1028,24 +1095,19 @@ bool send_sptps_data(node_t *to, node_t *from, int type, const void *data, size_
 	memcpy(buf_ptr, data, len);
 	buf_ptr += len;
 
-	const sockaddr_t *sa = NULL;
-	size_t sock;
-
-	if(relay->status.send_locally) {
-		choose_local_address(relay, &sa, &sock);
-	}
-
-	if(!sa) {
-		choose_udp_address(relay, &sa, &sock);
-	}
-
 	logger(DEBUG_TRAFFIC, LOG_INFO, "Sending packet from %s (%s) to %s (%s) via %s (%s) (UDP)", from->name, from->hostname, to->name, to->hostname, relay->name, relay->hostname);
 
-	if(sendto(listen_socket[sock].udp.fd, buf, buf_ptr - buf, 0, &sa->sa, SALEN(sa->sa)) < 0 && !sockwouldblock(sockerrno)) {
-		if(sockmsgsize(sockerrno)) {
+	ssize_t sent = sendto(listen_socket[sock].udp.fd, buf, buf_ptr - buf, 0, &sa->sa, SALEN(sa->sa));
+	int send_error = sent < 0 ? sockerrno : 0;
+#ifdef HAVE_SENDMMSG
+	udp_queue_record_immediate(sent, (size_t)(buf_ptr - buf), send_error);
+#endif
+
+	if(sent < 0 && !sockwouldblock(send_error)) {
+		if(sockmsgsize(send_error)) {
 			reduce_mtu(relay, (int)origlen - 1);
 		} else {
-			logger(DEBUG_TRAFFIC, LOG_WARNING, "Error sending UDP SPTPS packet to %s (%s): %s", relay->name, relay->hostname, sockstrerror(sockerrno));
+			logger(DEBUG_TRAFFIC, LOG_WARNING, "Error sending UDP SPTPS packet to %s (%s): %s", relay->name, relay->hostname, sockstrerror(send_error));
 			return false;
 		}
 	}
@@ -1061,6 +1123,12 @@ bool receive_sptps_record(void *handle, uint8_t type, const void *data, uint16_t
 			from->status.validkey = true;
 			from->status.waitingforkey = false;
 			logger(DEBUG_META, LOG_INFO, "SPTPS key exchange with %s (%s) successful", from->name, from->hostname);
+
+			/* Start UDP discovery immediately; an idle client should not have
+			   to wait for periodic maintenance or another application packet. */
+			if(!((myself->options | from->options) & OPTION_TCPONLY)) {
+				try_udp(from);
+			}
 		}
 
 		return true;
@@ -1842,10 +1910,27 @@ skip_harder:
 	}
 }
 
-void handle_incoming_vpn_data(void *data, int flags) {
+#ifdef HAVE_LINUX
+static bool receive_gro_packet(vpn_packet_t *packet, sockaddr_t *address, void *data) {
+	const unsigned generation = io_tree.generation;
+	handle_incoming_vpn_packet(data, packet, address);
+	return generation == io_tree.generation;
+}
+#endif
+
+static void handle_incoming_vpn_data_impl(void *data, int flags) {
 	(void)data;
 	(void)flags;
 	listen_socket_t *ls = data;
+
+#ifdef HAVE_LINUX
+
+	if(ls->udp_gro) {
+		udp_gro_receive(ls->udp.fd, receive_gro_packet, ls);
+		return;
+	}
+
+#endif
 
 #ifdef HAVE_RECVMMSG
 #define MAX_MSG 64
@@ -1913,26 +1998,65 @@ void handle_incoming_vpn_data(void *data, int flags) {
 #endif
 }
 
-void handle_device_data(void *data, int flags) {
+static void handle_device_data_impl(void *data, int flags) {
 	(void)data;
 	(void)flags;
-	vpn_packet_t packet;
-	packet.offset = DEFAULT_PACKET_OFFSET;
-	packet.priority = 0;
 	static int errors = 0;
+	const unsigned generation = io_tree.generation;
 
-	if(devops.read(&packet)) {
+	/* Amortize readiness/time bookkeeping over a short burst, while returning
+	   to the event loop often enough for control traffic and other peers. */
+	for(unsigned i = 0; i < 32; i++) {
+		vpn_packet_t packet;
+		packet.offset = DEFAULT_PACKET_OFFSET;
+		packet.priority = 0;
+		errno = 0;
+		bool success = i ? devops.read_nonblocking(&packet) : devops.read(&packet);
+
+		if(!success) {
+			if(devops.read_nonblocking && sockwouldblock(errno)) {
+				return;
+			}
+
+			sleep_millis(errors * 50);
+			errors++;
+
+			if(errors > 10) {
+				logger(DEBUG_ALWAYS, LOG_ERR, "Too many errors from %s, exiting!", device);
+				event_exit();
+			}
+
+			return;
+		}
+
 		errors = 0;
 		myself->in_packets++;
 		myself->in_bytes += packet.len;
 		route(myself, &packet);
-	} else {
-		sleep_millis(errors * 50);
-		errors++;
 
-		if(errors > 10) {
-			logger(DEBUG_ALWAYS, LOG_ERR, "Too many errors from %s, exiting!", device);
-			event_exit();
+		/* A callback can disable the device or invalidate event watchers. */
+		if(!devops.read_nonblocking || generation != io_tree.generation) {
+			return;
 		}
 	}
+}
+
+void handle_incoming_vpn_data(void *data, int flags) {
+#if defined(HAVE_SENDMMSG) && UDP_BATCH_SIZE > 1
+	udp_queue_begin(udp_batch_error);
+#endif
+	handle_incoming_vpn_data_impl(data, flags);
+#if defined(HAVE_SENDMMSG) && UDP_BATCH_SIZE > 1
+	udp_queue_end();
+#endif
+}
+
+void handle_device_data(void *data, int flags) {
+#if defined(HAVE_SENDMMSG) && UDP_BATCH_SIZE > 1
+	udp_queue_begin(udp_batch_error);
+#endif
+	handle_device_data_impl(data, flags);
+#if defined(HAVE_SENDMMSG) && UDP_BATCH_SIZE > 1
+	udp_queue_end();
+#endif
 }

@@ -1,3 +1,23 @@
+# tinc — syntr0x79 fork
+
+Source-only Linux client and server VPN, based on tinc 1.1.
+Both roles use `tincd`, with `tinc` for configuration and control.
+
+- [Compile and configure a Linux client and server](docs/LINUX.md)
+- [Fork changes, performance work, optional client integration and tests](docs/FORK.md)
+- [VPN profiling and before/after throughput measurements](docs/PERFORMANCE.md)
+- [ARM64 TCP-over-TUN throughput optimization](docs/TUN_PERFORMANCE.md)
+- [ARM64 latency and retransmission comparison](docs/TUN_LATENCY.md)
+- [UDP loss diagnosis and corrected ARM64 measurements](docs/UDP_DIAGNOSIS.md)
+- [ARM64 IPv4 NAT and IPv6 gateway validation](docs/GATEWAY_VALIDATION.md)
+- [ARM64 gateway TUN queue investigation and rejected optimizations](docs/GATEWAY_TUN_QUEUE.md)
+- [Initial validation results](docs/VALIDATION.md)
+
+This fork adds TCP multihop delivery fixes, authenticated UDP outage recovery,
+early data-key/UDP setup, bounded Linux device reads and accelerated
+ChaCha20/Poly1305. No prebuilt packages are
+published. The upstream introduction and license follow below.
+
 # About tinc
 
 Tinc is a peer-to-peer VPN daemon that supports VPNs with an arbitrary number of
@@ -34,17 +54,11 @@ information.
 Many operating system distributions have packaged tinc. Check your package
 manager first.
 
-## Nightly builds
+## Fork distribution
 
-You can download pre-built binary packages for multiple Linux distributions and
-Windows here:
-
-- [development version](https://github.com/gsliepen/tinc/releases/tag/latest)
-- [latest release](https://github.com/gsliepen/tinc/releases/latest)
-
-Note that these packages have not been heavily tested and are not officially
-supported by the project. Use them at your own risk. You are advised to use tinc
-shipped by your distribution, or build from source.
+This fork is distributed as source. Compile it using the
+[Linux client/server guide](docs/LINUX.md). Upstream packages do not contain
+this fork's changes.
 
 ## Build it from source
 

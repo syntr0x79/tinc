@@ -513,6 +513,89 @@ static void test_maskcheck_invalid_ipv6(void **state) {
 	}
 }
 
+static subnet_t *add_cached_test_subnet(node_t *owner, const char *text) {
+	subnet_t *subnet = new_subnet();
+	assert_true(str2net(subnet, text));
+	subnet_add(owner, subnet);
+	return subnet;
+}
+
+static int reset_subnets(void **state) {
+	(void)state;
+	exit_subnets();
+	return 0;
+}
+
+static void test_delete_cached_ipv4_route(void **state) {
+	(void)state;
+	const ipv4_t address = {{10, 20, 30, 40}};
+	subnet_t *aggregate = add_cached_test_subnet(NULL, "10.20.0.0/16");
+	subnet_t *host = add_cached_test_subnet(NULL, "10.20.30.40/32");
+
+	/* Exercise both cache population and the hit before withdrawing the route. */
+	assert_ptr_equal(lookup_subnet_ipv4(&address), host);
+	assert_ptr_equal(lookup_subnet_ipv4(&address), host);
+	subnet_del(NULL, host);
+	assert_ptr_equal(lookup_subnet_ipv4(&address), aggregate);
+
+	subnet_t *replacement = add_cached_test_subnet(NULL, "10.20.30.40/32");
+	assert_ptr_equal(lookup_subnet_ipv4(&address), replacement);
+	subnet_del(NULL, replacement);
+	assert_ptr_equal(lookup_subnet_ipv4(&address), aggregate);
+	subnet_del(NULL, aggregate);
+	assert_null(lookup_subnet_ipv4(&address));
+}
+
+static void test_delete_cached_ipv6_route(void **state) {
+	(void)state;
+	subnet_t *aggregate = add_cached_test_subnet(NULL, "2001:db8::/32");
+	subnet_t *host = add_cached_test_subnet(NULL, "2001:db8::42/128");
+	const ipv6_t address = host->net.ipv6.address;
+
+	assert_ptr_equal(lookup_subnet_ipv6(&address), host);
+	assert_ptr_equal(lookup_subnet_ipv6(&address), host);
+	subnet_del(NULL, host);
+	assert_ptr_equal(lookup_subnet_ipv6(&address), aggregate);
+
+	subnet_t *replacement = add_cached_test_subnet(NULL, "2001:db8::42/128");
+	assert_ptr_equal(lookup_subnet_ipv6(&address), replacement);
+	subnet_del(NULL, replacement);
+	assert_ptr_equal(lookup_subnet_ipv6(&address), aggregate);
+	subnet_del(NULL, aggregate);
+	assert_null(lookup_subnet_ipv6(&address));
+}
+
+static void test_delete_cached_mac_route(void **state) {
+	(void)state;
+	subnet_t *host = add_cached_test_subnet(NULL, "02:00:00:00:00:42");
+	const mac_t address = host->net.mac.address;
+
+	assert_ptr_equal(lookup_subnet_mac(NULL, &address), host);
+	assert_ptr_equal(lookup_subnet_mac(NULL, &address), host);
+	subnet_del(NULL, host);
+	assert_null(lookup_subnet_mac(NULL, &address));
+
+	subnet_t *replacement = add_cached_test_subnet(NULL, "02:00:00:00:00:42");
+	assert_ptr_equal(lookup_subnet_mac(NULL, &address), replacement);
+	subnet_del(NULL, replacement);
+	assert_null(lookup_subnet_mac(NULL, &address));
+}
+
+static void test_delete_owned_cached_route(void **state) {
+	(void)state;
+	char owner_name[] = "route_owner";
+	node_t owner = {.name = owner_name, .status.reachable = true};
+	init_subnet_tree(&owner.subnet_tree);
+	const ipv4_t address = {{10, 20, 30, 40}};
+	subnet_t *host = add_cached_test_subnet(&owner, "10.20.30.40/32");
+
+	assert_ptr_equal(lookup_subnet_ipv4(&address), host);
+	assert_int_equal(owner.subnet_tree.count, 1);
+	subnet_del(&owner, host);
+	assert_int_equal(owner.subnet_tree.count, 0);
+	assert_null(lookup_subnet_ipv4(&address));
+}
+
 int main(void) {
 	const struct CMUnitTest tests[] = {
 		cmocka_unit_test(test_maskcmp),
@@ -546,6 +629,11 @@ int main(void) {
 		cmocka_unit_test(test_maskcheck_valid_ipv6),
 		cmocka_unit_test(test_maskcheck_invalid_ipv4),
 		cmocka_unit_test(test_maskcheck_invalid_ipv6),
+
+		cmocka_unit_test_setup_teardown(test_delete_cached_ipv4_route, reset_subnets, reset_subnets),
+		cmocka_unit_test_setup_teardown(test_delete_cached_ipv6_route, reset_subnets, reset_subnets),
+		cmocka_unit_test_setup_teardown(test_delete_cached_mac_route, reset_subnets, reset_subnets),
+		cmocka_unit_test_setup_teardown(test_delete_owned_cached_route, reset_subnets, reset_subnets),
 	};
 	return cmocka_run_group_tests(tests, NULL, NULL);
 }

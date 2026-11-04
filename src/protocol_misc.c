@@ -30,6 +30,10 @@
 #include "protocol.h"
 #include "utils.h"
 
+#if defined(HAVE_SENDMMSG) && UDP_BATCH_SIZE > 1
+#include "linux/udp_queue.h"
+#endif
+
 int maxoutbufsize = 0;
 int mtu_info_interval = 5;
 int udp_info_interval = 5;
@@ -76,8 +80,15 @@ bool pong_h(connection_t *c, const char *request) {
 }
 
 static bool random_early_drop(connection_t *c) {
-	if(c->outbuf.len > (size_t)maxoutbufsize / 2) {
-		if((c->outbuf.len - (size_t)maxoutbufsize / 2) > prng((size_t)maxoutbufsize / 2)) {
+	const size_t queued = c->outbuf.len - c->outbuf.offset;
+
+	/* Tiny limits have no probabilistic interval; never call prng(0). */
+	if(maxoutbufsize < 2) {
+		return queued > 0;
+	}
+
+	if(queued > (size_t)maxoutbufsize / 2) {
+		if((queued - (size_t)maxoutbufsize / 2) > prng((size_t)maxoutbufsize / 2)) {
 			return true;
 		}
 	}
@@ -94,6 +105,11 @@ bool send_tcppacket(connection_t *c, const vpn_packet_t *packet) {
 	if(random_early_drop(c)) {
 		return true;
 	}
+
+#if defined(HAVE_SENDMMSG) && UDP_BATCH_SIZE > 1
+	/* This entry also handles direct TCP fallback, bypassing send_sptps_data. */
+	udp_queue_flush();
+#endif
 
 	if(!send_request(c, "%d %d", PACKET, packet->len)) {
 		return false;
@@ -125,6 +141,10 @@ bool send_sptps_tcppacket(connection_t *c, const void *packet, size_t len) {
 	if(random_early_drop(c)) {
 		return true;
 	}
+
+#if defined(HAVE_SENDMMSG) && UDP_BATCH_SIZE > 1
+	udp_queue_flush();
+#endif
 
 	if(!send_request(c, "%d %lu", SPTPS_PACKET, (unsigned long)len)) {
 		return false;

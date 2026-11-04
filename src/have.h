@@ -22,8 +22,13 @@
 */
 
 #ifdef HAVE_WINDOWS
+#ifdef ENABLE_WINTUN
+#define WINVER 0x0a00
+#define _WIN32_WINNT 0x0a00
+#else
 #define WINVER 0x0600
 #define _WIN32_WINNT 0x0600
+#endif
 #define WIN32_LEAN_AND_MEAN
 #define _CRT_SECURE_NO_WARNINGS
 #define _CRT_NONSTDC_NO_WARNINGS

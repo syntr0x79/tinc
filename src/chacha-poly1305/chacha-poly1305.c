@@ -66,6 +66,10 @@ bool chacha_poly1305_encrypt(chacha_poly1305_ctx_t *ctx, uint64_t seqnr, const v
 }
 
 bool chacha_poly1305_decrypt(chacha_poly1305_ctx_t *ctx, uint64_t seqnr, const void *vindata, size_t inlen, void *outdata, size_t *outlen) {
+	if(inlen < POLY1305_TAGLEN) {
+		return false;
+	}
+
 	uint8_t seqbuf[8];
 	const uint8_t one[8] = { 1, 0, 0, 0, 0, 0, 0, 0 };      /* NB little-endian */
 	uint8_t expected_tag[POLY1305_TAGLEN], poly_key[POLY1305_KEYLEN];
@@ -93,7 +97,11 @@ bool chacha_poly1305_decrypt(chacha_poly1305_ctx_t *ctx, uint64_t seqnr, const v
 		return false;
 	}
 
-	chacha_encrypt_bytes(&ctx->main_ctx, indata, outdata, inlen);
+	/* Source identification needs authentication only. Avoid generating and
+	   discarding the entire plaintext before the normal receive path. */
+	if(outdata) {
+		chacha_encrypt_bytes(&ctx->main_ctx, indata, outdata, inlen);
+	}
 
 	if(outlen) {
 		*outlen = inlen;

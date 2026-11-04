@@ -16,8 +16,11 @@ endforeach
 
 src_lib_common += files('random.c')
 
-src_tincd += files(
-  'device.c',
-  'event.c',
-)
+src_tincd += files('event.c')
+if get_option('wintun')
+  src_tincd += files('device_wintun.c')
+  cdata.set('ENABLE_WINTUN', 1)
+else
+  src_tincd += files('device.c')
+endif
 
