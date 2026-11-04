@@ -28,6 +28,29 @@ the repository contains source, examples, tests and measurement records.
 * Make subnet cache sizing explicit, defaulting to the previous effective 4096
   entries. Increasing it unconditionally would add memory and invalidation cost.
 
+## SPTPS outage-fix branch integration
+
+The `restart-sptps-unverifiable-udp` branch (`e59c7962`) addresses UDP recovery
+after a long outage, when a known node ID no longer passes source verification.
+Its original implementation restarted SPTPS on any verification failure, with
+a ten-second rate limit. The source ID alone is not authenticated, so that
+fallback would also let forged or replayed packets replace a healthy session.
+
+The branch is integrated using the fork's newer recovery mechanism. A MAC-valid
+future datagram passes source identification without changing replay state;
+the authenticated receive path then advances the replay window. Forged and
+replayed records remain rejected. A spent key budget requests recovery only
+after authenticated reception, rather than using a stale error from the
+nonmutating source-verification function. Record limits, periodic rekeying and
+simultaneous-start arbitration are preserved.
+
+The old unconditional restart block is therefore superseded during the merge.
+The production source remains identical to the tested client/server branch.
+Coverage includes [authenticated replay recovery](../test/crypto/sptps_replay.c),
+[record limits](../test/crypto/sptps_limits.c),
+[real-daemon UDP gap recovery without rekey](../test/network/udp_gap.py) and
+[simultaneous session startup](../test/unit/test_sptps_start.c).
+
 ## Work done on remaining hot paths
 
 * Linux sendmmsg combines SPTPS UDP records within a device/UDP callback. The
