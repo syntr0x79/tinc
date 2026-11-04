@@ -211,6 +211,81 @@ static void test_fopenmask_new(void **state) {
 	assert_int_equal(0750, st.st_mode & 0777);
 }
 
+static void assert_mode(const char *path, mode_t expected) {
+	struct stat info;
+	assert_int_equal(stat(path, &info), 0);
+	assert_int_equal(info.st_mode & 0777, expected);
+}
+
+static void test_private_directories_never_broaden(void **state) {
+	(void)state;
+	char directory[] = "/tmp/tinc-fs-private-XXXXXX";
+	assert_non_null(mkdtemp(directory));
+	char *old_base = confbase;
+	char *old_dir = confdir;
+	bool old_given = confbase_given;
+	confbase = directory;
+	confdir = directory;
+	confbase_given = true;
+
+	char hosts[PATH_MAX], cache[PATH_MAX], invitations[PATH_MAX];
+	snprintf(hosts, sizeof(hosts), "%s/hosts", directory);
+	snprintf(cache, sizeof(cache), "%s/cache", directory);
+	snprintf(invitations, sizeof(invitations), "%s/invitations", directory);
+	assert_int_equal(mkdir(hosts, 0700), 0);
+	assert_int_equal(mkdir(cache, 0700), 0);
+	assert_int_equal(mkdir(invitations, 0700), 0);
+	for(unsigned i = 0; i < 3; i++) {
+		assert_true(makedirs(DIR_CONFBASE | DIR_HOSTS | DIR_CACHE | DIR_INVITATIONS));
+		assert_mode(directory, 0700);
+		assert_mode(hosts, 0700);
+		assert_mode(cache, 0700);
+		assert_mode(invitations, 0700);
+	}
+
+	confbase = old_base;
+	confdir = old_dir;
+	confbase_given = old_given;
+	assert_int_equal(rmdir(hosts), 0);
+	assert_int_equal(rmdir(cache), 0);
+	assert_int_equal(rmdir(invitations), 0);
+	assert_int_equal(rmdir(directory), 0);
+}
+
+static void test_invitation_permissions_are_still_tightened(void **state) {
+	(void)state;
+	char directory[] = "/tmp/tinc-fs-invitation-XXXXXX";
+	assert_non_null(mkdtemp(directory));
+	char *old_base = confbase;
+	confbase = directory;
+	char invitations[PATH_MAX];
+	snprintf(invitations, sizeof(invitations), "%s/invitations", directory);
+	assert_int_equal(mkdir(invitations, 0700), 0);
+	assert_int_equal(chmod(invitations, 0755), 0);
+	assert_true(makedirs(DIR_INVITATIONS));
+	assert_mode(invitations, 0700);
+	assert_mode(directory, 0700);
+	confbase = old_base;
+	assert_int_equal(rmdir(invitations), 0);
+	assert_int_equal(rmdir(directory), 0);
+}
+
+static void test_regular_file_is_not_an_existing_directory(void **state) {
+	(void)state;
+	char filename[] = "/tmp/tinc-fs-file-XXXXXX";
+	int fd = mkstemp(filename);
+	assert_true(fd >= 0);
+	assert_int_equal(close(fd), 0);
+	char *old_base = confbase;
+	confbase = filename;
+	errno = 0;
+	assert_false(makedirs(DIR_CONFBASE));
+	assert_int_equal(errno, ENOTDIR);
+	assert_mode(filename, 0600);
+	confbase = old_base;
+	assert_int_equal(unlink(filename), 0);
+}
+
 #endif // HAVE_WINDOWS
 
 static void test_makedirs_bad(void **state) {
@@ -241,6 +316,9 @@ int main(void) {
 		cmocka_unit_test_setup_teardown(test_makedirs_invitations, setup_temp_dir, teardown_temp_dir),
 		cmocka_unit_test_setup(test_fopenmask_existing, setup_umask),
 		cmocka_unit_test_setup(test_fopenmask_new, setup_umask),
+		cmocka_unit_test(test_private_directories_never_broaden),
+		cmocka_unit_test(test_invitation_permissions_are_still_tightened),
+		cmocka_unit_test(test_regular_file_is_not_an_existing_directory),
 #endif
 		cmocka_unit_test(test_makedirs_bad),
 	};

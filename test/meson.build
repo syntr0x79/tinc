@@ -8,6 +8,10 @@ if python.found()
   endif
   if os_name in ['linux', 'darwin']
     test('socket_guard', python, args: files('client/test_socket_guard.py'), suite: 'client', timeout: 30)
+    test('private_directories', python,
+      args: [files('client/test_private_directories.py'), '--tinc', exe_tinc.full_path(),
+             '--tincd', exe_tincd.full_path()],
+      depends: [exe_tinc, exe_tincd], suite: 'client', timeout: 30)
     if not get_option('socket_guard')
       foreach mode : ['udp', 'tcp-relay']
         test('fork_network_' + mode, python,

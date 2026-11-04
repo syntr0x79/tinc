@@ -9,8 +9,22 @@ static bool makedir(const char *path, mode_t mode) {
 
 	if(mkdir(path, mode)) {
 		if(errno == EEXIST) {
-			chmod(path, mode);
-			return true;
+			struct stat st;
+
+			if(stat(path, &st) == 0) {
+				if(S_ISDIR(st.st_mode)) {
+					/* The application may own a stricter private directory.
+					 * Startup and control commands must never broaden it. */
+					mode_t existing = st.st_mode & 0777;
+					mode_t restricted = existing & mode;
+
+					if(existing == restricted || chmod(path, restricted) == 0) {
+						return true;
+					}
+				} else {
+					errno = ENOTDIR;
+				}
+			}
 		}
 
 		fprintf(stderr, "Could not create directory %s: %s\n", path, strerror(errno));

@@ -19,7 +19,10 @@ The following changes originate in syntr0x79's vpnshop project:
   verifies the MAC before allowing recovery. A forged source ID alone cannot
   trigger a key restart. Replay checks still run before accepting application data.
 * **Supervised clients:** optional Unix socket approval broker and numeric-only
-  name resolution, plus optional disabling of script hooks.
+  name resolution, plus optional disabling of script hooks. Initialization,
+  daemon startup and control commands preserve application-owned private
+  directory permissions instead of broadening them to the standalone default.
+  Existing overly permissive directories are still restricted where needed.
 * **Windows sources:** optional IPv4 Wintun device, physical-interface socket
   binding and foreground control shutdown when client hooks are disabled.
   These are preserved for future platform work; Windows is not validated here.
