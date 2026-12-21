@@ -10,6 +10,9 @@ src_tincd += files(
   'event.c',
   'udp_queue.c',
   'udp_gro.c',
+  'udp_rx_policy.c',
+  'udp_adaptive_state.c',
+  'udp_adaptive.c',
   'tun_napi.c',
   'tun_pacing.c',
 )

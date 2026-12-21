@@ -76,6 +76,14 @@ tests = {
 }
 
 if os_name == 'linux' and can_wrap
+  tests += {'udp_adaptive_context': {
+    'code': 'test_udp_adaptive_context.c',
+    'mock': ['setsockopt', 'getsockopt', 'clock_gettime', 'logger'],
+  }}
+  tests += {'udp_keepalive': {
+    'code': 'test_udp_keepalive.c',
+    'mock': ['gettimeofday', 'sptps_send_record', 'randomize'],
+  }}
   tests += {'sptps_start': {
     'code': 'test_sptps_start.c',
     'mock': ['send_request', 'send_sptps_data', 'send_udp_info', 'send_mtu_info', 'route'],
@@ -113,6 +121,8 @@ if os_name == 'linux' and can_wrap
 endif
 
 if os_name == 'linux'
+  tests += {'udp_rx_policy': {'code': 'test_udp_rx_policy.c'}}
+  tests += {'udp_adaptive_state': {'code': 'test_udp_adaptive_state.c'}}
   tests += {'fd_drain': {'code': 'test_fd_drain.c'}}
 endif
 

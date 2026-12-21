@@ -507,7 +507,11 @@ int main_loop(void) {
 	signal_add(&sigalrm, sigalrm_handler, &sigalrm, SIGALRM);
 #endif
 
-	if(!event_loop()) {
+	udp_keepalive_start();
+	bool success = event_loop();
+	udp_keepalive_stop();
+
+	if(!success) {
 		logger(DEBUG_ALWAYS, LOG_ERR, "Error while waiting for input: %s", sockstrerror(sockerrno));
 		return 1;
 	}

@@ -2,6 +2,7 @@
 """Check benchmark guards and socket attribution without a network workload."""
 
 import importlib.util
+import sys
 from contextlib import ExitStack
 from pathlib import Path
 from types import SimpleNamespace
@@ -9,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 source = Path(__file__).resolve().parents[1] / "network" / "tun_benchmark.py"
+sys.path.insert(0, str(source.parent))
 spec = importlib.util.spec_from_file_location("tun_benchmark", source)
 benchmark = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(benchmark)
@@ -76,6 +78,7 @@ class EnvironmentTests(unittest.TestCase):
                 with ExitStack() as stack:
                     for context in (
                         patch.object(benchmark.sys, "platform", "linux"),
+                        patch.object(benchmark.clock_guard, "calibrate", return_value={"status": "pass", "allowed": True}),
                         patch.object(
                             benchmark.os, "geteuid", return_value=0, create=True
                         ),

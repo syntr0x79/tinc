@@ -1,0 +1,21 @@
+{
+  "actual_records": 35,
+  "after_tincd_sha256": "46fc50a945c8e84283e87ae73ca6e4664fd3264921d29d6fa9c2d168301465e2",
+  "before_tincd_sha256": "ac2fe2adb387755c0bfa689827365684d1e97fbe79633bc6c1a48d59d4deccae",
+  "complete": false,
+  "main_screen_scope": "Only the first32 form two balanced pairs across eight workloads. Extra TCP4forward pair3 is retained separately, followed by one intentionally interrupted UDP trial.",
+  "outcome": "Rejected after the first32 balanced trials: UDP4forward,UDP4reverse,UDP6reverse loss worsened in both matched pairs; TCP4reverse throughput fell and p99 rose.",
+  "planned_trials": 64,
+  "raw_archive": {
+    "bytes": 1155291,
+    "embedded_files": 164,
+    "file": "arm64-udp-load-rejected-floor.json.gz",
+    "sha256": "a32e566df59e9666b9b60c624ca0c1d6729681813f1af511ad7db0825dba0b6f"
+  },
+  "restoration": "UTF-8 text round-trips under embedded SHA256. No executables, VM images or private keys. Only the reviewed two-file prototype was reverted; NAT/flat-mesh source changes retained.",
+  "scope": "Rejected Linux TUN ring floor500->1024 prototype; not enabled in production.",
+  "source_base": "The NAT-only source delta in arm64-nat-final-source.patch on commit03bfd922c1749b27769a3e3a5680efde64d45af0; prototype patch and native manifests embedded here.",
+  "successful_trials": 34,
+  "validation": "Release69OK+2expected+4skips; ASan/UBSan41OK+2expected withdetect_leaks=1. Correctness did not establish a performance improvement.",
+  "windows": "Iperf application intervals differ from wider kernel/CPU snapshots; do not add distinct counters as measured application losses."
+}

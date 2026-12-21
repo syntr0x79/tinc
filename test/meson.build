@@ -1,8 +1,14 @@
 if python.found()
+  test('benchmark_clock_guard', python,
+    args: files('benchmark/clock_guard.py'), suite: 'fork', timeout: 10)
+  test('benchmark_clock_integration', python,
+    args: files('benchmark/clock_integration.py'), suite: 'fork', timeout: 10)
   test('tun_environment', python,
     args: files('benchmark/tun_environment.py'), suite: 'fork', timeout: 10)
   test('gateway_environment', python,
     args: files('benchmark/gateway_environment.py'), suite: 'fork', timeout: 10)
+  test('nat_keepalive_environment', python,
+    args: files('benchmark/nat_keepalive_environment.py'), suite: 'fork', timeout: 10)
   if not get_option('socket_guard') and get_option('client_hooks')
     subdir('integration')
   endif

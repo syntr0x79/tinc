@@ -8,6 +8,7 @@
 #include <sys/statvfs.h>
 
 #define TUN_GRO_FLUSH_NS 20000UL
+#define TUN_TX_RING_FLOOR 4096UL
 
 #if defined(IFF_NAPI) && defined(IFF_TUN_EXCL) && defined(TUNGETFEATURES)
 static bool read_number_at(int directory, const char *name, unsigned long *value) {
@@ -46,6 +47,32 @@ static bool read_number_at(int directory, const char *name, unsigned long *value
 	return true;
 }
 
+/* Only called for our exclusive new TUN, through its held sysfs directory.
+ * Linux resizes the reader ring when tx_queue_len changes. Larger existing
+ * defaults are preserved; any failure uses the fresh-device fallback. */
+static bool configure_ring_floor(int directory) {
+	unsigned long length;
+
+	if(!read_number_at(directory, "tx_queue_len", &length)) {
+		return false;
+	}
+
+	if(length >= TUN_TX_RING_FLOOR) {
+		return true;
+	}
+
+	int attribute = openat(directory, "tx_queue_len", O_WRONLY | O_CLOEXEC | O_NOFOLLOW);
+
+	if(attribute < 0) {
+		return false;
+	}
+
+	static const char setting[] = "4096\n";
+	bool success = write(attribute, setting, sizeof(setting) - 1) == (ssize_t)(sizeof(setting) - 1);
+	close(attribute);
+	return success && read_number_at(directory, "tx_queue_len", &length) && length == TUN_TX_RING_FLOOR;
+}
+
 static bool configure_timeout(int root, int fd, const struct ifreq *request) {
 	struct ifreq actual = {0};
 
@@ -80,6 +107,10 @@ static bool configure_timeout(int root, int fd, const struct ifreq *request) {
 
 	if(success) {
 		success = read_number_at(directory, "gro_flush_timeout", &visible) && visible == TUN_GRO_FLUSH_NS;
+	}
+
+	if(success) {
+		success = configure_ring_floor(directory);
 	}
 
 	if(success && !tun_pacing_setup(index)) {

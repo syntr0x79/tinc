@@ -1,0 +1,1111 @@
+{
+  "archive_sha256": "8143f06c9720fdbd0b11dcd68b3e28b335b62896cc0c59b64fe7601cda4ca995",
+  "auth_marker_file_count": 3,
+  "binary_payloads": [],
+  "checks": [
+    {
+      "name": "final gzip hash bytes mtime exact",
+      "passed": true
+    },
+    {
+      "name": "uncompressed archive SHA exact",
+      "passed": true
+    },
+    {
+      "name": "inventory895 text files and4 exclusions",
+      "passed": true
+    },
+    {
+      "name": "all895 payload UTF8 sizes SHA exact",
+      "passed": true
+    },
+    {
+      "name": "no binary ELF NUL payload",
+      "passed": true
+    },
+    {
+      "name": "safe relative inventory paths",
+      "passed": true
+    },
+    {
+      "name": "no obvious private key or known API token payload",
+      "passed": true
+    },
+    {
+      "name": "sourceproof exact published hash",
+      "passed": true
+    },
+    {
+      "name": "accepted64 explicit outcome lifecycle",
+      "passed": true
+    },
+    {
+      "name": "frozen decision included exactSHA",
+      "passed": true
+    },
+    {
+      "name": "decision source/performance/UDP gates true",
+      "passed": true
+    },
+    {
+      "name": "all critical decision refs included and exact",
+      "passed": true
+    },
+    {
+      "name": "exact independent64 and report bindings",
+      "passed": true
+    },
+    {
+      "name": "coverage exact16UDP16TCP32mixed not old40",
+      "passed": true
+    },
+    {
+      "name": "mixed raw trial and stderr complete",
+      "passed": true
+    },
+    {
+      "name": "mixed exact artifact 1-mixed-tcp4-forward-after.json",
+      "passed": true
+    },
+    {
+      "name": "mixed exact artifact 1-mixed-tcp4-forward-after.json.stderr",
+      "passed": true
+    },
+    {
+      "name": "mixed exact artifact 1-mixed-tcp4-forward-before.json",
+      "passed": true
+    },
+    {
+      "name": "mixed exact artifact 1-mixed-tcp4-forward-before.json.stderr",
+      "passed": true
+    },
+    {
+      "name": "mixed exact artifact 1-mixed-tcp4-reverse-after.json",
+      "passed": true
+    },
+    {
+      "name": "mixed exact artifact 1-mixed-tcp4-reverse-after.json.stderr",
+      "passed": true
+    },
+    {
+      "name": "mixed exact artifact 1-mixed-tcp4-reverse-before.json",
+      "passed": true
+    },
+    {
+      "name": "mixed exact artifact 1-mixed-tcp4-reverse-before.json.stderr",
+      "passed": true
+    },
+    {
+      "name": "mixed exact artifact 2-mixed-tcp4-forward-after.json",
+      "passed": true
+    },
+    {
+      "name": "mixed exact artifact 2-mixed-tcp4-forward-after.json.stderr",
+      "passed": true
+    },
+    {
+      "name": "mixed exact artifact 2-mixed-tcp4-forward-before.json",
+      "passed": true
+    },
+    {
+      "name": "mixed exact artifact 2-mixed-tcp4-forward-before.json.stderr",
+      "passed": true
+    },
+    {
+      "name": "mixed exact artifact 2-mixed-tcp4-reverse-after.json",
+      "passed": true
+    },
+    {
+      "name": "mixed exact artifact 2-mixed-tcp4-reverse-after.json.stderr",
+      "passed": true
+    },
+    {
+      "name": "mixed exact artifact 2-mixed-tcp4-reverse-before.json",
+      "passed": true
+    },
+    {
+      "name": "mixed exact artifact 2-mixed-tcp4-reverse-before.json.stderr",
+      "passed": true
+    },
+    {
+      "name": "mixed exact artifact 3-mixed-tcp4-forward-after.json",
+      "passed": true
+    },
+    {
+      "name": "mixed exact artifact 3-mixed-tcp4-forward-after.json.stderr",
+      "passed": true
+    },
+    {
+      "name": "mixed exact artifact 3-mixed-tcp4-forward-before.json",
+      "passed": true
+    },
+    {
+      "name": "mixed exact artifact 3-mixed-tcp4-forward-before.json.stderr",
+      "passed": true
+    },
+    {
+      "name": "mixed exact artifact 3-mixed-tcp4-reverse-after.json",
+      "passed": true
+    },
+    {
+      "name": "mixed exact artifact 3-mixed-tcp4-reverse-after.json.stderr",
+      "passed": true
+    },
+    {
+      "name": "mixed exact artifact 3-mixed-tcp4-reverse-before.json",
+      "passed": true
+    },
+    {
+      "name": "mixed exact artifact 3-mixed-tcp4-reverse-before.json.stderr",
+      "passed": true
+    },
+    {
+      "name": "mixed exact artifact 4-mixed-tcp4-forward-after.json",
+      "passed": true
+    },
+    {
+      "name": "mixed exact artifact 4-mixed-tcp4-forward-after.json.stderr",
+      "passed": true
+    },
+    {
+      "name": "mixed exact artifact 4-mixed-tcp4-forward-before.json",
+      "passed": true
+    },
+    {
+      "name": "mixed exact artifact 4-mixed-tcp4-forward-before.json.stderr",
+      "passed": true
+    },
+    {
+      "name": "mixed exact artifact 4-mixed-tcp4-reverse-after.json",
+      "passed": true
+    },
+    {
+      "name": "mixed exact artifact 4-mixed-tcp4-reverse-after.json.stderr",
+      "passed": true
+    },
+    {
+      "name": "mixed exact artifact 4-mixed-tcp4-reverse-before.json",
+      "passed": true
+    },
+    {
+      "name": "mixed exact artifact 4-mixed-tcp4-reverse-before.json.stderr",
+      "passed": true
+    },
+    {
+      "name": "mixed exact artifact 5-mixed-tcp4-forward-after.json",
+      "passed": true
+    },
+    {
+      "name": "mixed exact artifact 5-mixed-tcp4-forward-after.json.stderr",
+      "passed": true
+    },
+    {
+      "name": "mixed exact artifact 5-mixed-tcp4-forward-before.json",
+      "passed": true
+    },
+    {
+      "name": "mixed exact artifact 5-mixed-tcp4-forward-before.json.stderr",
+      "passed": true
+    },
+    {
+      "name": "mixed exact artifact 5-mixed-tcp4-reverse-after.json",
+      "passed": true
+    },
+    {
+      "name": "mixed exact artifact 5-mixed-tcp4-reverse-after.json.stderr",
+      "passed": true
+    },
+    {
+      "name": "mixed exact artifact 5-mixed-tcp4-reverse-before.json",
+      "passed": true
+    },
+    {
+      "name": "mixed exact artifact 5-mixed-tcp4-reverse-before.json.stderr",
+      "passed": true
+    },
+    {
+      "name": "mixed exact artifact 6-mixed-tcp4-forward-after.json",
+      "passed": true
+    },
+    {
+      "name": "mixed exact artifact 6-mixed-tcp4-forward-after.json.stderr",
+      "passed": true
+    },
+    {
+      "name": "mixed exact artifact 6-mixed-tcp4-forward-before.json",
+      "passed": true
+    },
+    {
+      "name": "mixed exact artifact 6-mixed-tcp4-forward-before.json.stderr",
+      "passed": true
+    },
+    {
+      "name": "mixed exact artifact 6-mixed-tcp4-reverse-after.json",
+      "passed": true
+    },
+    {
+      "name": "mixed exact artifact 6-mixed-tcp4-reverse-after.json.stderr",
+      "passed": true
+    },
+    {
+      "name": "mixed exact artifact 6-mixed-tcp4-reverse-before.json",
+      "passed": true
+    },
+    {
+      "name": "mixed exact artifact 6-mixed-tcp4-reverse-before.json.stderr",
+      "passed": true
+    },
+    {
+      "name": "mixed exact artifact 7-mixed-tcp4-forward-after.json",
+      "passed": true
+    },
+    {
+      "name": "mixed exact artifact 7-mixed-tcp4-forward-after.json.stderr",
+      "passed": true
+    },
+    {
+      "name": "mixed exact artifact 7-mixed-tcp4-forward-before.json",
+      "passed": true
+    },
+    {
+      "name": "mixed exact artifact 7-mixed-tcp4-forward-before.json.stderr",
+      "passed": true
+    },
+    {
+      "name": "mixed exact artifact 7-mixed-tcp4-reverse-after.json",
+      "passed": true
+    },
+    {
+      "name": "mixed exact artifact 7-mixed-tcp4-reverse-after.json.stderr",
+      "passed": true
+    },
+    {
+      "name": "mixed exact artifact 7-mixed-tcp4-reverse-before.json",
+      "passed": true
+    },
+    {
+      "name": "mixed exact artifact 7-mixed-tcp4-reverse-before.json.stderr",
+      "passed": true
+    },
+    {
+      "name": "mixed exact artifact 8-mixed-tcp4-forward-after.json",
+      "passed": true
+    },
+    {
+      "name": "mixed exact artifact 8-mixed-tcp4-forward-after.json.stderr",
+      "passed": true
+    },
+    {
+      "name": "mixed exact artifact 8-mixed-tcp4-forward-before.json",
+      "passed": true
+    },
+    {
+      "name": "mixed exact artifact 8-mixed-tcp4-forward-before.json.stderr",
+      "passed": true
+    },
+    {
+      "name": "mixed exact artifact 8-mixed-tcp4-reverse-after.json",
+      "passed": true
+    },
+    {
+      "name": "mixed exact artifact 8-mixed-tcp4-reverse-after.json.stderr",
+      "passed": true
+    },
+    {
+      "name": "mixed exact artifact 8-mixed-tcp4-reverse-before.json",
+      "passed": true
+    },
+    {
+      "name": "mixed exact artifact 8-mixed-tcp4-reverse-before.json.stderr",
+      "passed": true
+    },
+    {
+      "name": "mixed referenced input retained /tmp/tinc-udp-loss-next/adaptive-buffer-ac-full40-mixed-clock.json",
+      "passed": true
+    },
+    {
+      "name": "mixed referenced input retained /tmp/tinc-udp-loss-next/adaptive-buffer-ac-full40-mixed-controller.json",
+      "passed": true
+    },
+    {
+      "name": "mixed referenced input retained /tmp/tinc-udp-loss-next/adaptive-buffer-ac-full40-mixed-independent-audit.json",
+      "passed": true
+    },
+    {
+      "name": "mixed referenced input retained /tmp/tinc-udp-loss-next/adaptive-buffer-ac-full40-mixed-native-postflight.json",
+      "passed": true
+    },
+    {
+      "name": "mixed referenced input retained /tmp/tinc-udp-loss-next/adaptive-buffer-ac-full40-mixed/actual.json",
+      "passed": true
+    },
+    {
+      "name": "mixed referenced input retained /tmp/tinc-udp-loss-next/adaptive-buffer-ac-full40-mixed/metadata.json",
+      "passed": true
+    },
+    {
+      "name": "mixed referenced input retained /tmp/tinc-udp-loss-next/adaptive-buffer-ac-full40-mixed/planned.json",
+      "passed": true
+    },
+    {
+      "name": "mixed referenced input retained /tmp/tinc-udp-loss-next/adaptive-mixed-extended-pool/actual.json",
+      "passed": true
+    },
+    {
+      "name": "mixed referenced input retained /tmp/tinc-udp-loss-next/adaptive-mixed-extended-pool/aggregation-proof.json",
+      "passed": true
+    },
+    {
+      "name": "mixed referenced input retained /tmp/tinc-udp-loss-next/adaptive-mixed-extended-pool/clock-components-index.json",
+      "passed": true
+    },
+    {
+      "name": "mixed referenced input retained /tmp/tinc-udp-loss-next/adaptive-mixed-extended-pool/components/extension-a/actual.json",
+      "passed": true
+    },
+    {
+      "name": "mixed referenced input retained /tmp/tinc-udp-loss-next/adaptive-mixed-extended-pool/components/extension-a/metadata.json",
+      "passed": true
+    },
+    {
+      "name": "mixed referenced input retained /tmp/tinc-udp-loss-next/adaptive-mixed-extended-pool/components/extension-a/planned.json",
+      "passed": true
+    },
+    {
+      "name": "mixed referenced input retained /tmp/tinc-udp-loss-next/adaptive-mixed-extended-pool/components/extension-b/actual.json",
+      "passed": true
+    },
+    {
+      "name": "mixed referenced input retained /tmp/tinc-udp-loss-next/adaptive-mixed-extended-pool/components/extension-b/metadata.json",
+      "passed": true
+    },
+    {
+      "name": "mixed referenced input retained /tmp/tinc-udp-loss-next/adaptive-mixed-extended-pool/components/extension-b/planned.json",
+      "passed": true
+    },
+    {
+      "name": "mixed referenced input retained /tmp/tinc-udp-loss-next/adaptive-mixed-extended-pool/components/original/actual.json",
+      "passed": true
+    },
+    {
+      "name": "mixed referenced input retained /tmp/tinc-udp-loss-next/adaptive-mixed-extended-pool/components/original/metadata.json",
+      "passed": true
+    },
+    {
+      "name": "mixed referenced input retained /tmp/tinc-udp-loss-next/adaptive-mixed-extended-pool/components/original/planned.json",
+      "passed": true
+    },
+    {
+      "name": "mixed referenced input retained /tmp/tinc-udp-loss-next/adaptive-mixed-extended-pool/metadata.json",
+      "passed": true
+    },
+    {
+      "name": "mixed referenced input retained /tmp/tinc-udp-loss-next/adaptive-mixed-extended-pool/planned.json",
+      "passed": true
+    },
+    {
+      "name": "mixed referenced input retained /tmp/tinc-udp-loss-next/adaptive-mixed-extension-a-clock.json",
+      "passed": true
+    },
+    {
+      "name": "mixed referenced input retained /tmp/tinc-udp-loss-next/adaptive-mixed-extension-a-controller.json",
+      "passed": true
+    },
+    {
+      "name": "mixed referenced input retained /tmp/tinc-udp-loss-next/adaptive-mixed-extension-a-independent-methodology-audit.json",
+      "passed": true
+    },
+    {
+      "name": "mixed referenced input retained /tmp/tinc-udp-loss-next/adaptive-mixed-extension-a-native-postflight.json",
+      "passed": true
+    },
+    {
+      "name": "mixed referenced input retained /tmp/tinc-udp-loss-next/adaptive-mixed-extension-a/actual.json",
+      "passed": true
+    },
+    {
+      "name": "mixed referenced input retained /tmp/tinc-udp-loss-next/adaptive-mixed-extension-a/metadata.json",
+      "passed": true
+    },
+    {
+      "name": "mixed referenced input retained /tmp/tinc-udp-loss-next/adaptive-mixed-extension-a/planned.json",
+      "passed": true
+    },
+    {
+      "name": "mixed referenced input retained /tmp/tinc-udp-loss-next/adaptive-mixed-extension-b-clock.json",
+      "passed": true
+    },
+    {
+      "name": "mixed referenced input retained /tmp/tinc-udp-loss-next/adaptive-mixed-extension-b-controller.json",
+      "passed": true
+    },
+    {
+      "name": "mixed referenced input retained /tmp/tinc-udp-loss-next/adaptive-mixed-extension-b-independent-methodology-audit.json",
+      "passed": true
+    },
+    {
+      "name": "mixed referenced input retained /tmp/tinc-udp-loss-next/adaptive-mixed-extension-b-native-postflight.json",
+      "passed": true
+    },
+    {
+      "name": "mixed referenced input retained /tmp/tinc-udp-loss-next/adaptive-mixed-extension-b/actual.json",
+      "passed": true
+    },
+    {
+      "name": "mixed referenced input retained /tmp/tinc-udp-loss-next/adaptive-mixed-extension-b/metadata.json",
+      "passed": true
+    },
+    {
+      "name": "mixed referenced input retained /tmp/tinc-udp-loss-next/adaptive-mixed-extension-b/planned.json",
+      "passed": true
+    },
+    {
+      "name": "mixed referenced input retained /tmp/tinc-udp-loss-next/adaptive-mixed-extension-pool-map.json",
+      "passed": true
+    },
+    {
+      "name": "mixed referenced input retained /tmp/tinc-udp-loss-next/host-capacity-ac-full40-mixed/clock-pair-after.json",
+      "passed": true
+    },
+    {
+      "name": "mixed referenced input retained /tmp/tinc-udp-loss-next/host-capacity-ac-full40-mixed/clock-pair-before.json",
+      "passed": true
+    },
+    {
+      "name": "mixed referenced input retained /tmp/tinc-udp-loss-next/host-capacity-ac-full40-mixed/host-after_return.json",
+      "passed": true
+    },
+    {
+      "name": "mixed referenced input retained /tmp/tinc-udp-loss-next/host-capacity-ac-full40-mixed/host-before_launch.json",
+      "passed": true
+    },
+    {
+      "name": "mixed referenced input retained /tmp/tinc-udp-loss-next/host-capacity-ac-full40-mixed/postflight.json",
+      "passed": true
+    },
+    {
+      "name": "mixed referenced input retained /tmp/tinc-udp-loss-next/host-capacity-ac-full40-mixed/power-monitor-ready.json",
+      "passed": true
+    },
+    {
+      "name": "mixed referenced input retained /tmp/tinc-udp-loss-next/host-capacity-ac-full40-mixed/power-monitor.json",
+      "passed": true
+    },
+    {
+      "name": "mixed referenced input retained /tmp/tinc-udp-loss-next/host-capacity-ac-full40-mixed/preflight.json",
+      "passed": true
+    },
+    {
+      "name": "mixed referenced input retained /tmp/tinc-udp-loss-next/host-capacity-ac-full40-mixed/witness-summary.json",
+      "passed": true
+    },
+    {
+      "name": "mixed referenced input retained /tmp/tinc-udp-loss-next/host-capacity-ac-mixed-extension-a/clock-pair-after.json",
+      "passed": true
+    },
+    {
+      "name": "mixed referenced input retained /tmp/tinc-udp-loss-next/host-capacity-ac-mixed-extension-a/clock-pair-before.json",
+      "passed": true
+    },
+    {
+      "name": "mixed referenced input retained /tmp/tinc-udp-loss-next/host-capacity-ac-mixed-extension-a/host-after_return.json",
+      "passed": true
+    },
+    {
+      "name": "mixed referenced input retained /tmp/tinc-udp-loss-next/host-capacity-ac-mixed-extension-a/host-before_launch.json",
+      "passed": true
+    },
+    {
+      "name": "mixed referenced input retained /tmp/tinc-udp-loss-next/host-capacity-ac-mixed-extension-a/postflight.json",
+      "passed": true
+    },
+    {
+      "name": "mixed referenced input retained /tmp/tinc-udp-loss-next/host-capacity-ac-mixed-extension-a/power-monitor-ready.json",
+      "passed": true
+    },
+    {
+      "name": "mixed referenced input retained /tmp/tinc-udp-loss-next/host-capacity-ac-mixed-extension-a/power-monitor.json",
+      "passed": true
+    },
+    {
+      "name": "mixed referenced input retained /tmp/tinc-udp-loss-next/host-capacity-ac-mixed-extension-a/preflight.json",
+      "passed": true
+    },
+    {
+      "name": "mixed referenced input retained /tmp/tinc-udp-loss-next/host-capacity-ac-mixed-extension-a/witness-summary.json",
+      "passed": true
+    },
+    {
+      "name": "mixed referenced input retained /tmp/tinc-udp-loss-next/host-capacity-ac-mixed-extension-b/clock-pair-after.json",
+      "passed": true
+    },
+    {
+      "name": "mixed referenced input retained /tmp/tinc-udp-loss-next/host-capacity-ac-mixed-extension-b/clock-pair-before.json",
+      "passed": true
+    },
+    {
+      "name": "mixed referenced input retained /tmp/tinc-udp-loss-next/host-capacity-ac-mixed-extension-b/host-after_return.json",
+      "passed": true
+    },
+    {
+      "name": "mixed referenced input retained /tmp/tinc-udp-loss-next/host-capacity-ac-mixed-extension-b/host-before_launch.json",
+      "passed": true
+    },
+    {
+      "name": "mixed referenced input retained /tmp/tinc-udp-loss-next/host-capacity-ac-mixed-extension-b/postflight.json",
+      "passed": true
+    },
+    {
+      "name": "mixed referenced input retained /tmp/tinc-udp-loss-next/host-capacity-ac-mixed-extension-b/power-monitor-ready.json",
+      "passed": true
+    },
+    {
+      "name": "mixed referenced input retained /tmp/tinc-udp-loss-next/host-capacity-ac-mixed-extension-b/power-monitor.json",
+      "passed": true
+    },
+    {
+      "name": "mixed referenced input retained /tmp/tinc-udp-loss-next/host-capacity-ac-mixed-extension-b/preflight.json",
+      "passed": true
+    },
+    {
+      "name": "mixed referenced input retained /tmp/tinc-udp-loss-next/host-capacity-ac-mixed-extension-b/witness-summary.json",
+      "passed": true
+    },
+    {
+      "name": "tcp raw trial and stderr complete",
+      "passed": true
+    },
+    {
+      "name": "tcp exact artifact 1-tcp4-forward-after.json",
+      "passed": true
+    },
+    {
+      "name": "tcp exact artifact 1-tcp4-forward-after.json.stderr",
+      "passed": true
+    },
+    {
+      "name": "tcp exact artifact 1-tcp4-forward-before.json",
+      "passed": true
+    },
+    {
+      "name": "tcp exact artifact 1-tcp4-forward-before.json.stderr",
+      "passed": true
+    },
+    {
+      "name": "tcp exact artifact 1-tcp4-reverse-after.json",
+      "passed": true
+    },
+    {
+      "name": "tcp exact artifact 1-tcp4-reverse-after.json.stderr",
+      "passed": true
+    },
+    {
+      "name": "tcp exact artifact 1-tcp4-reverse-before.json",
+      "passed": true
+    },
+    {
+      "name": "tcp exact artifact 1-tcp4-reverse-before.json.stderr",
+      "passed": true
+    },
+    {
+      "name": "tcp exact artifact 2-tcp4-forward-after.json",
+      "passed": true
+    },
+    {
+      "name": "tcp exact artifact 2-tcp4-forward-after.json.stderr",
+      "passed": true
+    },
+    {
+      "name": "tcp exact artifact 2-tcp4-forward-before.json",
+      "passed": true
+    },
+    {
+      "name": "tcp exact artifact 2-tcp4-forward-before.json.stderr",
+      "passed": true
+    },
+    {
+      "name": "tcp exact artifact 2-tcp4-reverse-after.json",
+      "passed": true
+    },
+    {
+      "name": "tcp exact artifact 2-tcp4-reverse-after.json.stderr",
+      "passed": true
+    },
+    {
+      "name": "tcp exact artifact 2-tcp4-reverse-before.json",
+      "passed": true
+    },
+    {
+      "name": "tcp exact artifact 2-tcp4-reverse-before.json.stderr",
+      "passed": true
+    },
+    {
+      "name": "tcp exact artifact 3-tcp4-forward-after.json",
+      "passed": true
+    },
+    {
+      "name": "tcp exact artifact 3-tcp4-forward-after.json.stderr",
+      "passed": true
+    },
+    {
+      "name": "tcp exact artifact 3-tcp4-forward-before.json",
+      "passed": true
+    },
+    {
+      "name": "tcp exact artifact 3-tcp4-forward-before.json.stderr",
+      "passed": true
+    },
+    {
+      "name": "tcp exact artifact 3-tcp4-reverse-after.json",
+      "passed": true
+    },
+    {
+      "name": "tcp exact artifact 3-tcp4-reverse-after.json.stderr",
+      "passed": true
+    },
+    {
+      "name": "tcp exact artifact 3-tcp4-reverse-before.json",
+      "passed": true
+    },
+    {
+      "name": "tcp exact artifact 3-tcp4-reverse-before.json.stderr",
+      "passed": true
+    },
+    {
+      "name": "tcp exact artifact 4-tcp4-forward-after.json",
+      "passed": true
+    },
+    {
+      "name": "tcp exact artifact 4-tcp4-forward-after.json.stderr",
+      "passed": true
+    },
+    {
+      "name": "tcp exact artifact 4-tcp4-forward-before.json",
+      "passed": true
+    },
+    {
+      "name": "tcp exact artifact 4-tcp4-forward-before.json.stderr",
+      "passed": true
+    },
+    {
+      "name": "tcp exact artifact 4-tcp4-reverse-after.json",
+      "passed": true
+    },
+    {
+      "name": "tcp exact artifact 4-tcp4-reverse-after.json.stderr",
+      "passed": true
+    },
+    {
+      "name": "tcp exact artifact 4-tcp4-reverse-before.json",
+      "passed": true
+    },
+    {
+      "name": "tcp exact artifact 4-tcp4-reverse-before.json.stderr",
+      "passed": true
+    },
+    {
+      "name": "tcp referenced input retained /tmp/tinc-udp-loss-next/adaptive-buffer-ac-full40-tcp-clock.json",
+      "passed": true
+    },
+    {
+      "name": "tcp referenced input retained /tmp/tinc-udp-loss-next/adaptive-buffer-ac-full40-tcp-controller.json",
+      "passed": true
+    },
+    {
+      "name": "tcp referenced input retained /tmp/tinc-udp-loss-next/adaptive-buffer-ac-full40-tcp-independent-audit.json",
+      "passed": true
+    },
+    {
+      "name": "tcp referenced input retained /tmp/tinc-udp-loss-next/adaptive-buffer-ac-full40-tcp-native-postflight.json",
+      "passed": true
+    },
+    {
+      "name": "tcp referenced input retained /tmp/tinc-udp-loss-next/adaptive-buffer-ac-full40-tcp-performance-guards.json",
+      "passed": true
+    },
+    {
+      "name": "tcp referenced input retained /tmp/tinc-udp-loss-next/adaptive-buffer-ac-full40-tcp-plan/planned.json",
+      "passed": true
+    },
+    {
+      "name": "tcp referenced input retained /tmp/tinc-udp-loss-next/adaptive-buffer-ac-full40-tcp/actual.json",
+      "passed": true
+    },
+    {
+      "name": "tcp referenced input retained /tmp/tinc-udp-loss-next/adaptive-buffer-ac-full40-tcp/metadata.json",
+      "passed": true
+    },
+    {
+      "name": "tcp referenced input retained /tmp/tinc-udp-loss-next/adaptive-buffer-ac-full40-tcp/planned.json",
+      "passed": true
+    },
+    {
+      "name": "tcp referenced input retained /tmp/tinc-udp-loss-next/host-capacity-ac-full40-tcp/clock-pair-after.json",
+      "passed": true
+    },
+    {
+      "name": "tcp referenced input retained /tmp/tinc-udp-loss-next/host-capacity-ac-full40-tcp/clock-pair-before.json",
+      "passed": true
+    },
+    {
+      "name": "tcp referenced input retained /tmp/tinc-udp-loss-next/host-capacity-ac-full40-tcp/host-after_return.json",
+      "passed": true
+    },
+    {
+      "name": "tcp referenced input retained /tmp/tinc-udp-loss-next/host-capacity-ac-full40-tcp/host-before_launch.json",
+      "passed": true
+    },
+    {
+      "name": "tcp referenced input retained /tmp/tinc-udp-loss-next/host-capacity-ac-full40-tcp/postflight.json",
+      "passed": true
+    },
+    {
+      "name": "tcp referenced input retained /tmp/tinc-udp-loss-next/host-capacity-ac-full40-tcp/power-monitor-ready.json",
+      "passed": true
+    },
+    {
+      "name": "tcp referenced input retained /tmp/tinc-udp-loss-next/host-capacity-ac-full40-tcp/power-monitor.json",
+      "passed": true
+    },
+    {
+      "name": "tcp referenced input retained /tmp/tinc-udp-loss-next/host-capacity-ac-full40-tcp/preflight.json",
+      "passed": true
+    },
+    {
+      "name": "udp raw trial and stderr complete",
+      "passed": true
+    },
+    {
+      "name": "udp exact artifact 1-udp4-forward-after.json",
+      "passed": true
+    },
+    {
+      "name": "udp exact artifact 1-udp4-forward-after.json.stderr",
+      "passed": true
+    },
+    {
+      "name": "udp exact artifact 1-udp4-forward-before.json",
+      "passed": true
+    },
+    {
+      "name": "udp exact artifact 1-udp4-forward-before.json.stderr",
+      "passed": true
+    },
+    {
+      "name": "udp exact artifact 1-udp6-reverse-after.json",
+      "passed": true
+    },
+    {
+      "name": "udp exact artifact 1-udp6-reverse-after.json.stderr",
+      "passed": true
+    },
+    {
+      "name": "udp exact artifact 1-udp6-reverse-before.json",
+      "passed": true
+    },
+    {
+      "name": "udp exact artifact 1-udp6-reverse-before.json.stderr",
+      "passed": true
+    },
+    {
+      "name": "udp exact artifact 2-udp4-forward-after.json",
+      "passed": true
+    },
+    {
+      "name": "udp exact artifact 2-udp4-forward-after.json.stderr",
+      "passed": true
+    },
+    {
+      "name": "udp exact artifact 2-udp4-forward-before.json",
+      "passed": true
+    },
+    {
+      "name": "udp exact artifact 2-udp4-forward-before.json.stderr",
+      "passed": true
+    },
+    {
+      "name": "udp exact artifact 2-udp6-reverse-after.json",
+      "passed": true
+    },
+    {
+      "name": "udp exact artifact 2-udp6-reverse-after.json.stderr",
+      "passed": true
+    },
+    {
+      "name": "udp exact artifact 2-udp6-reverse-before.json",
+      "passed": true
+    },
+    {
+      "name": "udp exact artifact 2-udp6-reverse-before.json.stderr",
+      "passed": true
+    },
+    {
+      "name": "udp exact artifact 3-udp4-forward-after.json",
+      "passed": true
+    },
+    {
+      "name": "udp exact artifact 3-udp4-forward-after.json.stderr",
+      "passed": true
+    },
+    {
+      "name": "udp exact artifact 3-udp4-forward-before.json",
+      "passed": true
+    },
+    {
+      "name": "udp exact artifact 3-udp4-forward-before.json.stderr",
+      "passed": true
+    },
+    {
+      "name": "udp exact artifact 3-udp6-reverse-after.json",
+      "passed": true
+    },
+    {
+      "name": "udp exact artifact 3-udp6-reverse-after.json.stderr",
+      "passed": true
+    },
+    {
+      "name": "udp exact artifact 3-udp6-reverse-before.json",
+      "passed": true
+    },
+    {
+      "name": "udp exact artifact 3-udp6-reverse-before.json.stderr",
+      "passed": true
+    },
+    {
+      "name": "udp exact artifact 4-udp4-forward-after.json",
+      "passed": true
+    },
+    {
+      "name": "udp exact artifact 4-udp4-forward-after.json.stderr",
+      "passed": true
+    },
+    {
+      "name": "udp exact artifact 4-udp4-forward-before.json",
+      "passed": true
+    },
+    {
+      "name": "udp exact artifact 4-udp4-forward-before.json.stderr",
+      "passed": true
+    },
+    {
+      "name": "udp exact artifact 4-udp6-reverse-after.json",
+      "passed": true
+    },
+    {
+      "name": "udp exact artifact 4-udp6-reverse-after.json.stderr",
+      "passed": true
+    },
+    {
+      "name": "udp exact artifact 4-udp6-reverse-before.json",
+      "passed": true
+    },
+    {
+      "name": "udp exact artifact 4-udp6-reverse-before.json.stderr",
+      "passed": true
+    },
+    {
+      "name": "udp referenced input retained /tmp/tinc-udp-loss-next/adaptive-buffer-ac-full40-udp-clock.json",
+      "passed": true
+    },
+    {
+      "name": "udp referenced input retained /tmp/tinc-udp-loss-next/adaptive-buffer-ac-full40-udp-controller.json",
+      "passed": true
+    },
+    {
+      "name": "udp referenced input retained /tmp/tinc-udp-loss-next/adaptive-buffer-ac-full40-udp-independent-audit-v2.json",
+      "passed": true
+    },
+    {
+      "name": "udp referenced input retained /tmp/tinc-udp-loss-next/adaptive-buffer-ac-full40-udp-native-postflight.json",
+      "passed": true
+    },
+    {
+      "name": "udp referenced input retained /tmp/tinc-udp-loss-next/adaptive-buffer-ac-full40-udp-performance-guards.json",
+      "passed": true
+    },
+    {
+      "name": "udp referenced input retained /tmp/tinc-udp-loss-next/adaptive-buffer-ac-full40-udp-plan/planned.json",
+      "passed": true
+    },
+    {
+      "name": "udp referenced input retained /tmp/tinc-udp-loss-next/adaptive-buffer-ac-full40-udp/actual.json",
+      "passed": true
+    },
+    {
+      "name": "udp referenced input retained /tmp/tinc-udp-loss-next/adaptive-buffer-ac-full40-udp/metadata.json",
+      "passed": true
+    },
+    {
+      "name": "udp referenced input retained /tmp/tinc-udp-loss-next/adaptive-buffer-ac-full40-udp/planned.json",
+      "passed": true
+    },
+    {
+      "name": "udp referenced input retained /tmp/tinc-udp-loss-next/host-capacity-ac-full40-udp/clock-pair-after.json",
+      "passed": true
+    },
+    {
+      "name": "udp referenced input retained /tmp/tinc-udp-loss-next/host-capacity-ac-full40-udp/clock-pair-before.json",
+      "passed": true
+    },
+    {
+      "name": "udp referenced input retained /tmp/tinc-udp-loss-next/host-capacity-ac-full40-udp/host-after_return.json",
+      "passed": true
+    },
+    {
+      "name": "udp referenced input retained /tmp/tinc-udp-loss-next/host-capacity-ac-full40-udp/host-before_launch.json",
+      "passed": true
+    },
+    {
+      "name": "udp referenced input retained /tmp/tinc-udp-loss-next/host-capacity-ac-full40-udp/postflight.json",
+      "passed": true
+    },
+    {
+      "name": "udp referenced input retained /tmp/tinc-udp-loss-next/host-capacity-ac-full40-udp/power-monitor-ready.json",
+      "passed": true
+    },
+    {
+      "name": "udp referenced input retained /tmp/tinc-udp-loss-next/host-capacity-ac-full40-udp/power-monitor.json",
+      "passed": true
+    },
+    {
+      "name": "udp referenced input retained /tmp/tinc-udp-loss-next/host-capacity-ac-full40-udp/preflight.json",
+      "passed": true
+    },
+    {
+      "name": "three real components index and composite metadata",
+      "passed": true
+    },
+    {
+      "name": "original8 and all24 byteexact copies included",
+      "passed": true
+    },
+    {
+      "name": "original actual clock controller power native refs",
+      "passed": true
+    },
+    {
+      "name": "extension-a actual clock controller power native refs",
+      "passed": true
+    },
+    {
+      "name": "extension-b actual clock controller power native refs",
+      "passed": true
+    },
+    {
+      "name": "historicalAC40 remains FAIL",
+      "passed": true
+    },
+    {
+      "name": "retained history/functional/lifecycle adaptive-buffer-full40-udp-independent-audit-v2.json",
+      "passed": true
+    },
+    {
+      "name": "retained history/functional/lifecycle adaptive-buffer-ac-control-independent-failure-audit.json",
+      "passed": true
+    },
+    {
+      "name": "retained history/functional/lifecycle adaptive-mixed-factor-independent-audit.json",
+      "passed": true
+    },
+    {
+      "name": "retained history/functional/lifecycle listen-fds-adaptive-positive/result.json",
+      "passed": true
+    },
+    {
+      "name": "retained history/functional/lifecycle listen-fds-adaptive-positive/result-v2.json",
+      "passed": true
+    },
+    {
+      "name": "retained history/functional/lifecycle final-lifecycle-independent-audit.json",
+      "passed": true
+    },
+    {
+      "name": "retained history/functional/lifecycle adaptive-validation-ac64-auxiliary-attribution.json",
+      "passed": true
+    },
+    {
+      "name": "retained history/functional/lifecycle adaptive-validation-ac64-auxiliary-socket-addendum.json",
+      "passed": true
+    },
+    {
+      "name": "explicit lifecycle clock_restore vm_delete refs included",
+      "passed": true
+    },
+    {
+      "name": "G1 G2 G3 passing evidence retained",
+      "passed": true
+    },
+    {
+      "name": "sourceproof234 accepted measured equal",
+      "passed": true
+    },
+    {
+      "name": "current all234 production hashes exact",
+      "passed": true
+    },
+    {
+      "name": "current retained441 measured non-doc inputs exact",
+      "passed": true
+    },
+    {
+      "name": "current13 benchmark test inputs exact",
+      "passed": true
+    },
+    {
+      "name": "exact four reviewed final docs",
+      "passed": true
+    },
+    {
+      "name": "patchchain hashes embedded exact",
+      "passed": true
+    },
+    {
+      "name": "independent sequential patch reconstruction all234",
+      "passed": true
+    }
+  ],
+  "embedded_files": 895,
+  "excluded_files": {
+    "guard-integration/after/test/network/__pycache__/clock_guard.cpython-314.pyc": "cache/private/VM/full-source-snapshot directory",
+    "guard-integration/after/test/network/__pycache__/gateway_benchmark.cpython-314.pyc": "cache/private/VM/full-source-snapshot directory",
+    "guard-integration/after/test/network/__pycache__/tun_benchmark.cpython-314.pyc": "cache/private/VM/full-source-snapshot directory",
+    "host-capacity-ac-control/__pycache__/host_launch_marker.cpython-314.pyc": "cache/private/VM/full-source-snapshot directory"
+  },
+  "invalid_payloads": [],
+  "limits": [
+    "Private-key/known-token pattern scan cannot prove absence of every conceivable secret encoding; no values printed.",
+    "Accepted64 is one fixed precision extension including oldfailedmixedpairs, not a new code fix or statistical-significance/universal performance claim.",
+    "IsolatedUDP lossguard is separate from mixedaux17application+11historicalunresolved; no globalzero-loss claim.",
+    "Sourceproof lifecycle proof semantics audited separately; recorded process/VM command outputs are evidence, not new live queries."
+  ],
+  "metadata_path": "/Users/syntr0x/tinc/docs/benchmarks/arm64-adaptive-udp-validation.json",
+  "metadata_sha256": "b96ec90a13e95bb96c21f3883f565673a47e0661a7168d014f29a44f9c6de0eb",
+  "patch_reconstruction": {
+    "all234_rebuilt_exact": true,
+    "base": "03bfd922c1749b27769a3e3a5680efde64d45af0",
+    "steps": [
+      {
+        "patch": "/Users/syntr0x/tinc/docs/benchmarks/arm64-nat-final-source.patch",
+        "returncode": 0,
+        "stderr": "warning: test/integration/cmd_join.py has type 100644, expected 100755\n"
+      },
+      {
+        "patch": "/tmp/tinc-udp-loss-next/guard-integration/source.patch",
+        "returncode": 0,
+        "stderr": ""
+      },
+      {
+        "patch": "/tmp/tinc-udp-loss-next/adaptive-rx-integration-candidate/source.patch",
+        "returncode": 0,
+        "stderr": ""
+      }
+    ]
+  },
+  "payload_sha256": "494680ea9f8eaef3ff1bd5eb36d740ce778cb53a2fd5b7aea02d8dfc89d11f46",
+  "schema_version": 1,
+  "scope": "Independent final accepted64 publication/source/text/archive audit. Read-only repo, own temporary patch reconstruction removed; no builds/VM/workloads/settings or publication mutations.",
+  "secret_pattern_matches": [],
+  "source_proof_sha256": "e163f1aab1f4d701ba53234a2b11bde6b7385522597ece880b331b12fff9d7d6",
+  "status": "PASS",
+  "unsafe_paths": []
+}

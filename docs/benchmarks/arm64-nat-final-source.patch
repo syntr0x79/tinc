@@ -1,0 +1,2074 @@
+diff --git a/.github/workflows/fork.yml b/.github/workflows/fork.yml
+index 6bf831e8..577f8f9e 100644
+--- a/.github/workflows/fork.yml
++++ b/.github/workflows/fork.yml
+@@ -15,7 +15,7 @@ jobs:
+       - name: Install test dependencies
+         run: |
+           sudo apt-get update
+-          sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y build-essential meson ninja-build pkg-config libcmocka-dev netbase iproute2 iperf3 iputils-ping
++          sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y build-essential meson ninja-build pkg-config libcmocka-dev netbase iproute2 iptables iperf3 iputils-ping
+       - name: Configure
+         run: >-
+           meson setup build --buildtype=release -Dcrypto=nolegacy
+@@ -26,7 +26,7 @@ jobs:
+           -Dcurses=disabled -Dvde=disabled --wrap-mode=nofallback
+       - name: Unit, crypto, client and real daemon tests
+         run: meson test -C build --suite unit --suite crypto --suite client --suite fork --print-errorlogs
+-      - name: Isolated Linux TUN connectivity
++      - name: Isolated Linux connectivity and idle NAT
+         if: matrix.simd && matrix.poly1305_64
+         timeout-minutes: 5
+         run: |
+@@ -35,6 +35,13 @@ jobs:
+           sudo python3 test/network/tun_benchmark.py --tinc "$PWD/build/src/tinc" --tincd "$PWD/build/src/tincd" --seconds 1 --reverse > tun-reverse.json
+           sudo python3 test/network/tun_benchmark.py --tinc "$PWD/build/src/tinc" --tincd "$PWD/build/src/tincd" --seconds 1 --vpn-tcp-only > tun-tcp.json
+           sudo python3 test/network/tun_benchmark.py --tinc "$PWD/build/src/tinc" --tincd "$PWD/build/src/tincd" --seconds 1 --tun-napi --latency-ping > tun-napi.json
++          sudo python3 test/network/mesh_network.py --tinc "$PWD/build/src/tinc" --tincd "$PWD/build/src/tincd" > flat-mesh.json
++          if sudo modprobe xt_recent; then
++            sudo python3 test/network/nat_keepalive.py --tinc "$PWD/build/src/tinc" --tincd "$PWD/build/src/tincd" > nat-six.json
++            sudo python3 test/network/nat_keepalive.py --tinc "$PWD/build/src/tinc" --tincd "$PWD/build/src/tincd" --negative-ten > nat-ten.json
++          else
++            echo "Skipping the NAT model: this runner has no xt_recent module"
++          fi
+       - name: Supervised client profile
+         run: |
+           meson configure build -Dsocket_guard=true -Dclient_hooks=false
+diff --git a/doc/tinc.conf.5.in b/doc/tinc.conf.5.in
+index b2324579..7f9b5856 100644
+--- a/doc/tinc.conf.5.in
++++ b/doc/tinc.conf.5.in
+@@ -564,9 +564,13 @@ tinc always assumes a node is reachable over UDP.
+ Note that tinc will never use UDP with nodes that have
+ .Va TCPOnly
+ enabled.
+-.It Va UDPDiscoveryKeepaliveInterval Li = Ar seconds Pq 9
+-The minimum amount of time between sending UDP ping datagrams to check UDP connectivity once it has been established.
+-Note that these pings are large, since they are used to verify link MTU as well.
++.It Va UDPDiscoveryKeepaliveInterval Li = Ar seconds Pq 6
++The positive interval between UDP connectivity probes on established direct UDP paths.
++These probes also maintain idle NAT mappings, including paths between nodes without a direct TCP metadata connection.
++They are scheduled independently of metadata pings and application traffic.
++No keepalives are sent to unconfirmed or unreachable nodes, through static relays,
++or when UDPDiscovery is disabled, TCPOnly is enabled, or IndirectData requires relaying.
++Path MTU discovery may send additional, larger probes separately.
+ .It Va UDPDiscoveryInterval Li = Ar seconds Pq 2
+ The minimum amount of time between sending UDP ping datagrams to try to establish UDP connectivity.
+ .It Va UDPDiscoveryTimeout Li = Ar seconds Pq 30
+diff --git a/doc/tinc.texi b/doc/tinc.texi
+index cdb21c8e..aa84c35e 100644
+--- a/doc/tinc.texi
++++ b/doc/tinc.texi
+@@ -1269,9 +1269,13 @@ tinc always assumes a node is reachable over UDP.
+ Note that tinc will never use UDP with nodes that have TCPOnly enabled.
+ 
+ @cindex UDPDiscoveryKeepaliveInterval
+-@item UDPDiscoveryKeepaliveInterval = <seconds> (9)
+-The minimum amount of time between sending UDP ping datagrams to check UDP connectivity once it has been established.
+-Note that these pings are large, since they are used to verify link MTU as well.
++@item UDPDiscoveryKeepaliveInterval = <seconds> (6)
++The positive interval between UDP connectivity probes on established direct UDP paths.
++These probes also maintain idle NAT mappings, including paths between nodes without a direct TCP metadata connection.
++They are scheduled independently of metadata pings and application traffic.
++No keepalives are sent to unconfirmed or unreachable nodes, through static relays,
++or when UDPDiscovery is disabled, TCPOnly is enabled, or IndirectData requires relaying.
++Path MTU discovery may send additional, larger probes separately.
+ 
+ @cindex UDPDiscoveryInterval
+ @item UDPDiscoveryInterval = <seconds> (2)
+diff --git a/examples/linux/client/tinc.conf b/examples/linux/client/tinc.conf
+index 2aa82844..8c05dd04 100644
+--- a/examples/linux/client/tinc.conf
++++ b/examples/linux/client/tinc.conf
+@@ -10,3 +10,4 @@ LocalDiscovery = no
+ Broadcast = no
+ StrictSubnets = yes
+ Compression = 0
++UDPDiscoveryKeepaliveInterval = 6
+diff --git a/examples/linux/server/tinc.conf b/examples/linux/server/tinc.conf
+index b68cbd79..34d9be41 100644
+--- a/examples/linux/server/tinc.conf
++++ b/examples/linux/server/tinc.conf
+@@ -9,3 +9,4 @@ LocalDiscovery = no
+ Broadcast = no
+ StrictSubnets = yes
+ Compression = 0
++UDPDiscoveryKeepaliveInterval = 6
+diff --git a/src/graph.c b/src/graph.c
+index 4c329136..9ebb01fe 100644
+--- a/src/graph.c
++++ b/src/graph.c
+@@ -328,4 +328,5 @@ void graph(void) {
+ 	sssp_bfs();
+ 	check_reachability();
+ 	mst_kruskal();
++	udp_keepalive_refresh();
+ }
+diff --git a/src/net.c b/src/net.c
+index 63a82e92..77481417 100644
+--- a/src/net.c
++++ b/src/net.c
+@@ -507,7 +507,11 @@ int main_loop(void) {
+ 	signal_add(&sigalrm, sigalrm_handler, &sigalrm, SIGALRM);
+ #endif
+ 
+-	if(!event_loop()) {
++	udp_keepalive_start();
++	bool success = event_loop();
++	udp_keepalive_stop();
++
++	if(!success) {
+ 		logger(DEBUG_ALWAYS, LOG_ERR, "Error while waiting for input: %s", sockstrerror(sockerrno));
+ 		return 1;
+ 	}
+diff --git a/src/net.h b/src/net.h
+index 59b7bf5e..c92c771e 100644
+--- a/src/net.h
++++ b/src/net.h
+@@ -221,6 +221,9 @@ extern void retry(void);
+ extern int reload_configuration(void);
+ extern void load_all_nodes(void);
+ extern void try_tx(struct node_t *n, bool mtu);
++extern void udp_keepalive_start(void);
++extern void udp_keepalive_stop(void);
++extern void udp_keepalive_refresh(void);
+ extern void tarpit(int fd);
+ 
+ #ifndef HAVE_WINDOWS
+diff --git a/src/net_packet.c b/src/net_packet.c
+index 97028b19..9253b5bd 100644
+--- a/src/net_packet.c
++++ b/src/net_packet.c
+@@ -84,11 +84,12 @@ static void *lz4_state = NULL;
+ 
+ static void send_udppacket(node_t *, vpn_packet_t *);
+ static void try_udp(node_t *);
++static void udp_keepalive_schedule(node_t *);
+ 
+ unsigned replaywin = 32;
+ bool localdiscovery = true;
+ bool udp_discovery = true;
+-int udp_discovery_keepalive_interval = 10;
++int udp_discovery_keepalive_interval = 6;
+ int udp_discovery_interval = 2;
+ int udp_discovery_timeout = 30;
+ 
+@@ -214,6 +215,10 @@ static void udp_probe_h(node_t *n, vpn_packet_t *packet, length_t len) {
+ 		}
+ 	}
+ 
++	/* A temporary key transition can have left the maintenance timer idle
++	 * while this already confirmed path stayed up. */
++	udp_keepalive_schedule(n);
++
+ 	// Reset the UDP ping timer.
+ 
+ 	if(udp_discovery) {
+@@ -1131,6 +1136,7 @@ bool receive_sptps_record(void *handle, uint8_t type, const void *data, uint16_t
+ 			}
+ 		}
+ 
++		udp_keepalive_schedule(from);
+ 		return true;
+ 	}
+ 
+@@ -1314,6 +1320,108 @@ static void try_udp(node_t *n) {
+ 	}
+ }
+ 
++/* Established direct data paths also exist between nodes without a direct
++ * metadata connection. Maintain them independently of metadata PING gating. */
++static timeout_t udp_keepalive_timer;
++static bool udp_keepalive_running;
++
++static bool udp_keepalive_eligible(const node_t *n) {
++	if(!udp_discovery || udp_discovery_keepalive_interval < 1 || !myself || n == myself ||
++	                !n->status.reachable || !n->status.udp_confirmed || !n->status.validkey ||
++	                (n->address.sa.sa_family != AF_INET && n->address.sa.sa_family != AF_INET6) ||
++	                ((myself->options | n->options) & OPTION_TCPONLY) ||
++	                (((myself->options | n->options) & OPTION_INDIRECT) && !(n->connection && n->connection->edge)) ||
++	                (n->status.sptps && !n->sptps.outstate)) {
++		return false;
++	}
++
++	node_t *via = n->via == myself ? n->nexthop : n->via;
++	return via == n;
++}
++
++static struct timeval udp_keepalive_due(const node_t *n) {
++	struct timeval deadline;
++	const struct timeval interval = {udp_discovery_keepalive_interval, 0};
++	timeradd(&n->udp_ping_sent, &interval, &deadline);
++	return deadline;
++}
++
++static void udp_keepalive_handler(void *data);
++
++static void udp_keepalive_arm(const struct timeval *deadline) {
++	struct timeval delay;
++	timersub(deadline, &now, &delay);
++
++	if(delay.tv_sec < 0) {
++		delay = (struct timeval) {0, 0};
++	}
++
++	timeout_add(&udp_keepalive_timer, udp_keepalive_handler, NULL, &delay);
++}
++
++static void udp_keepalive_schedule(node_t *n) {
++	if(!udp_keepalive_running || !udp_keepalive_eligible(n)) {
++		return;
++	}
++
++	struct timeval deadline = udp_keepalive_due(n);
++
++	if(!udp_keepalive_timer.cb || timercmp(&deadline, &udp_keepalive_timer.tv, <)) {
++		udp_keepalive_arm(&deadline);
++	}
++}
++
++static void udp_keepalive_handler(void *data) {
++	(void)data;
++	timeout_del(&udp_keepalive_timer);
++
++	if(!udp_keepalive_running) {
++		return;
++	}
++
++	struct timeval earliest = {0, 0};
++	bool have_deadline = false;
++
++	for splay_each(node_t, n, &node_tree) {
++		if(!udp_keepalive_eligible(n)) {
++			continue;
++		}
++
++		struct timeval deadline = udp_keepalive_due(n);
++
++		if(timercmp(&deadline, &now, <=)) {
++			try_udp(n);
++			deadline = udp_keepalive_due(n);
++		}
++
++		if(!have_deadline || timercmp(&deadline, &earliest, <)) {
++			earliest = deadline;
++			have_deadline = true;
++		}
++	}
++
++	if(have_deadline) {
++		udp_keepalive_arm(&earliest);
++	}
++}
++
++void udp_keepalive_refresh(void) {
++	if(udp_keepalive_running) {
++		timeout_del(&udp_keepalive_timer);
++		timeout_add(&udp_keepalive_timer, udp_keepalive_handler, NULL, &(struct timeval) {0, 0});
++	}
++}
++
++void udp_keepalive_start(void) {
++	udp_keepalive_running = true;
++	udp_keepalive_refresh();
++}
++
++void udp_keepalive_stop(void) {
++	udp_keepalive_running = false;
++	timeout_del(&udp_keepalive_timer);
++}
++
+ static length_t choose_initial_maxmtu(node_t *n) {
+ #ifdef IP_MTU
+ 
+diff --git a/src/net_setup.c b/src/net_setup.c
+index 40e9bb48..4e8f22c2 100644
+--- a/src/net_setup.c
++++ b/src/net_setup.c
+@@ -395,7 +395,15 @@ bool setup_myself_reloadable(void) {
+ 	}
+ 
+ 	get_config_bool(lookup_config(&config_tree, "UDPDiscovery"), &udp_discovery);
+-	get_config_int(lookup_config(&config_tree, "UDPDiscoveryKeepaliveInterval"), &udp_discovery_keepalive_interval);
++	int keepalive_interval = 6;
++	config_t *keepalive_config = lookup_config(&config_tree, "UDPDiscoveryKeepaliveInterval");
++
++	if((keepalive_config && !get_config_int(keepalive_config, &keepalive_interval)) || keepalive_interval < 1) {
++		logger(DEBUG_ALWAYS, LOG_ERR, "UDPDiscoveryKeepaliveInterval must be positive");
++		return false;
++	}
++
++	udp_discovery_keepalive_interval = keepalive_interval;
+ 	get_config_int(lookup_config(&config_tree, "UDPDiscoveryInterval"), &udp_discovery_interval);
+ 	get_config_int(lookup_config(&config_tree, "UDPDiscoveryTimeout"), &udp_discovery_timeout);
+ 
+@@ -575,6 +583,7 @@ bool setup_myself_reloadable(void) {
+ 	}
+ 
+ 	read_invitation_key();
++	udp_keepalive_refresh();
+ 
+ 	return true;
+ }
+diff --git a/test/benchmark/gateway_environment.py b/test/benchmark/gateway_environment.py
+index d57d2214..1c1d035a 100644
+--- a/test/benchmark/gateway_environment.py
++++ b/test/benchmark/gateway_environment.py
+@@ -2,6 +2,9 @@
+ """Check gateway path proof and cancellation without a network workload."""
+ 
+ import importlib.util
++import contextlib
++import io
++import json
+ import os
+ from pathlib import Path
+ import signal
+@@ -28,6 +31,98 @@ def response(returncode=0, stdout="", stderr=""):
+ 
+ 
+ class GatewayPathTests(unittest.TestCase):
++    def test_mixed_load_requires_paced_udp_and_unlimited_tcp(self):
++        base = ["--tinc", "/unused/tinc", "--tincd", "/unused/tincd"]
++        self.assertIsNone(benchmark.parse_args(base).background_udp_bandwidth)
++        for ipv6 in ([], ["--ipv6"]):
++            args = benchmark.parse_args(base + ipv6 + ["--background-udp-bandwidth", "100M"])
++            self.assertEqual(args.background_udp_bandwidth, "100M")
++            self.assertFalse(args.udp)
++        invalid = (
++            ["--udp"], ["--bandwidth", "1G"], ["--mtu", "1200"],
++            ["--external-mtu", "1200"],
++        )
++        for flags in invalid:
++            with self.subTest(flags=flags), contextlib.redirect_stderr(io.StringIO()):
++                with self.assertRaises(SystemExit):
++                    benchmark.parse_args(base + ["--background-udp-bandwidth", "100M"] + flags)
++        for rate in ("0", "0M", "-1M", "inf", "nan", "100M/10", "junk"):
++            with self.subTest(rate=rate), contextlib.redirect_stderr(io.StringIO()):
++                with self.assertRaises(SystemExit):
++                    benchmark.parse_args(base + ["--background-udp-bandwidth=" + rate])
++
++    def test_auxiliary_commands_are_opposite_direction_and_tracked_before_readiness(self):
++        for reverse, interrupted in ((False, False), (True, False), (False, True)):
++            server, client = Mock(), Mock()
++            processes, logs = [], []
++            def ready(namespace, udp, children):
++                self.assertEqual(namespace, "lab-external")
++                self.assertTrue(all(child in processes for child in children))
++                if udp and interrupted:
++                    raise SystemExit(128 + signal.SIGTERM)
++                return {"ready": True}
++            with self.subTest(reverse=reverse, interrupted=interrupted), tempfile.TemporaryDirectory() as temporary:
++                args = SimpleNamespace(ipv6=True, reverse=reverse, seconds=8, background_udp_bandwidth="100M")
++                try:
++                    with patch.object(benchmark.subprocess, "Popen", side_effect=[server, client]) as spawn, patch.object(
++                        benchmark, "wait_background_socket", side_effect=ready
++                    ), patch.object(benchmark, "process_scheduler", return_value={}):
++                        if interrupted:
++                            with self.assertRaises(SystemExit):
++                                benchmark.start_background_udp(
++                                    args, ["lab-client", "lab-gateway", "lab-external"], "fd42:18::2",
++                                    None, Path(temporary), processes, logs)
++                        else:
++                            benchmark.start_background_udp(
++                                args, ["lab-client", "lab-gateway", "lab-external"], "fd42:18::2",
++                                None, Path(temporary), processes, logs)
++                        server_args, client_args = [item.args[0] for item in spawn.call_args_list]
++                        self.assertEqual(server_args[:5], ["ip", "netns", "exec", "lab-external", "iperf3"])
++                        self.assertEqual(client_args[:5], ["ip", "netns", "exec", "lab-client", "iperf3"])
++                        self.assertEqual(server_args[server_args.index("-p") + 1], "15202")
++                        self.assertEqual(client_args[client_args.index("-p") + 1], "15202")
++                        self.assertEqual("-R" in client_args, not reverse)
++                        self.assertEqual(client_args[client_args.index("-t") + 1], "13")
++                        self.assertEqual(processes, [server, client])
++                finally:
++                    for log in logs:
++                        log.close()
++
++    def test_auxiliary_result_checks_nat_and_retains_receiver_intervals(self):
++        for main_reverse in (False, True):
++            output = {
++                "end": {"sum_received": {"bytes": 1200}},
++                "intervals": [{"receiver": "client"}],
++                "server_output_json": {
++                    "start": {"connected": [{"remote_host": "198.18.0.1"}]},
++                    "intervals": [{"receiver": "external"}],
++                },
++            }
++            with self.subTest(main_reverse=main_reverse), tempfile.TemporaryDirectory() as temporary:
++                root = Path(temporary)
++                (root / "out").write_text(json.dumps(output))
++                (root / "err").write_text("")
++                process = Mock(returncode=0)
++                background = {
++                    "process": process, "active_after_main": True,
++                    "command_start": {"monotonic_seconds": 100, "epoch_seconds": 1000},
++                    "stdout_path": root / "out", "stderr_path": root / "err",
++                    "command": ["unused"], "server_command": ["unused"],
++                    "socket_ready": {}, "scheduler_at_start": {},
++                }
++                args = SimpleNamespace(reverse=main_reverse, seconds=8, background_udp_bandwidth="100M")
++                with patch.object(benchmark.time, "monotonic", return_value=112):
++                    result = benchmark.finish_background_udp(background, args, "198.18.0.1", {}, {})
++                process.wait.assert_called_once_with(timeout=16)
++                self.assertEqual(result["direction"], "forward" if main_reverse else "reverse")
++                self.assertEqual(result["receiver_intervals"], [{"receiver": "external" if main_reverse else "client"}])
++                self.assertEqual(result["iperf"], output)
++                with self.assertRaisesRegex(RuntimeError, "routing/NAT"):
++                    benchmark.finish_background_udp(background, args, "10.253.0.1", {}, {})
++                background["active_after_main"] = False
++                with self.assertRaisesRegex(RuntimeError, "ended before"):
++                    benchmark.finish_background_udp(background, args, "198.18.0.1", {}, {})
++
+     def test_default_and_split_daemon_paths_before_namespace_setup(self):
+         for gateway in (None, "/unused/gateway-tincd"):
+             args = SimpleNamespace(
+diff --git a/test/integration/cmd_join.py b/test/integration/cmd_join.py
+index 74749f3e..453ec891 100755
+--- a/test/integration/cmd_join.py
++++ b/test/integration/cmd_join.py
+@@ -11,6 +11,7 @@ from testlib import check, util
+ import os
+ import shutil
+ import socket
++import stat
+ 
+ FAKE_INVITE = "localhost:65535/pVOZMJGm3MqTvTu0UnhMGb2cfuqygiu79MdnERnGYdga5v8C"
+ 
+@@ -66,24 +67,47 @@ def test_invite_errors(foo: Tinc) -> None:
+     check.is_in("already exists", err)
+ 
+     if RUN_ACCESS_CHECKS:
+-        log.info("bad permissions on invitations are fixed")
++        log.info("blocked invitations stay blocked without broadening permissions")
+         invites = foo.sub("invitations")
++        original_mode = stat.S_IMODE(os.stat(invites).st_mode)
+         os.chmod(invites, 0)
+-        out, _ = foo.cmd("invite", "foobar")
+-        check.has_prefix(out, "localhost:")
+-
+-        log.info("invitations directory is created with bad permissions on parent")
++        try:
++            out, err = foo.cmd("invite", "foobar", code=1)
++            check.blank(out)
++            check.is_in("Could not read directory", err)
++            check.is_in(invites, err)
++            check.equals(0, stat.S_IMODE(os.stat(invites).st_mode))
++        finally:
++            os.chmod(invites, original_mode)
++
++        log.info("read-only parent prevents creating invitations without chmod")
+         shutil.rmtree(invites)
++        original_mode = stat.S_IMODE(os.stat(foo.work_dir).st_mode)
+         os.chmod(foo.work_dir, 0o500)
+-        out, _ = foo.cmd("invite", "foobar")
+-        check.has_prefix(out, "localhost:")
+-        check.true(os.access(invites, os.W_OK))
++        try:
++            # cmd_invite has a pre-existing exit-status inconsistency when
++            # makedirs fails. Check refusal without encoding that status here.
++            invite = foo.tinc("invite", "foobar")
++            out, err = invite.communicate(timeout=60)
++            check.blank(out)
++            check.is_in("Could not create directory", err)
++            check.is_in(invites, err)
++            check.false(os.path.exists(invites))
++            check.equals(0o500, stat.S_IMODE(os.stat(foo.work_dir).st_mode))
++        finally:
++            os.chmod(foo.work_dir, original_mode)
+ 
+         log.info("fully block access to configuration directory")
+         work_dir = foo.sub("test_no_access")
+-        os.mkdir(work_dir, mode=0)
+-        _, err = foo.cmd("-c", work_dir, "invite", "foobar", code=1)
+-        check.is_in("Could not open", err)
++        os.mkdir(work_dir, mode=0o700)
++        original_mode = stat.S_IMODE(os.stat(work_dir).st_mode)
++        os.chmod(work_dir, 0)
++        try:
++            _, err = foo.cmd("-c", work_dir, "invite", "foobar", code=1)
++            check.is_in("Could not open", err)
++            check.equals(0, stat.S_IMODE(os.stat(work_dir).st_mode))
++        finally:
++            os.chmod(work_dir, original_mode)
+ 
+ 
+ def test_join_errors(foo: Tinc) -> None:
+@@ -110,12 +134,20 @@ def test_join_errors(foo: Tinc) -> None:
+     check.is_in("Could not connect to", err)
+ 
+     if RUN_ACCESS_CHECKS:
+-        log.info("bad permissions on configuration directory are fixed")
++        log.info("join preserves read-only configuration directory permissions")
+         work_dir = foo.sub("wd_access_test")
+-        os.mkdir(work_dir, mode=400)
+-        _, err = foo.cmd("-c", work_dir, "join", FAKE_INVITE, code=1)
+-        check.is_in("Could not connect to", err)
+-        check.true(os.access(work_dir, mode=os.W_OK))
++        os.mkdir(work_dir, mode=0o700)
++        original_mode = stat.S_IMODE(os.stat(work_dir).st_mode)
++        os.chmod(work_dir, 0o400)
++        try:
++            out, err = foo.cmd("-c", work_dir, "join", FAKE_INVITE, code=1)
++            check.blank(out)
++            check.is_in("No permission to write in directory", err)
++            check.is_in(work_dir, err)
++            check.not_in("Could not connect to", err)
++            check.equals(0o400, stat.S_IMODE(os.stat(work_dir).st_mode))
++        finally:
++            os.chmod(work_dir, original_mode)
+ 
+ 
+ def resolve(address: str) -> bool:
+diff --git a/test/meson.build b/test/meson.build
+index 13347f6d..6679839a 100644
+--- a/test/meson.build
++++ b/test/meson.build
+@@ -3,6 +3,8 @@ if python.found()
+     args: files('benchmark/tun_environment.py'), suite: 'fork', timeout: 10)
+   test('gateway_environment', python,
+     args: files('benchmark/gateway_environment.py'), suite: 'fork', timeout: 10)
++  test('nat_keepalive_environment', python,
++    args: files('benchmark/nat_keepalive_environment.py'), suite: 'fork', timeout: 10)
+   if not get_option('socket_guard') and get_option('client_hooks')
+     subdir('integration')
+   endif
+diff --git a/test/network/gateway_benchmark.py b/test/network/gateway_benchmark.py
+index f9ad31b1..187502b2 100644
+--- a/test/network/gateway_benchmark.py
++++ b/test/network/gateway_benchmark.py
+@@ -9,6 +9,7 @@ namespaces. The external endpoint is a lab namespace, never the host Internet.
+ import argparse
+ import ipaddress
+ import json
++import math
+ import os
+ from pathlib import Path
+ import re
+@@ -184,6 +185,108 @@ def transport_counts(names, deltas):
+     return result
+ 
+ 
++def positive_bitrate(value):
++    """Keep auxiliary load finite and paced, without iperf's burst syntax."""
++    match = re.fullmatch(r"(\d+(?:\.\d*)?|\.\d+)([KMG]?)", value, re.I)
++    if not match or not math.isfinite(float(match[1])) or float(match[1]) <= 0:
++        raise argparse.ArgumentTypeError("a finite positive bitrate such as 100M is required")
++    return value
++
++
++def iperf_peer_proof(iperf, expected_peer):
++    peers = [entry.get("remote_host") for entry in
++             iperf.get("server_output_json", {}).get("start", {}).get("connected", [])]
++    if not peers or any(ipaddress.ip_address(peer) != ipaddress.ip_address(expected_peer) for peer in peers):
++        raise RuntimeError(f"external peer address does not prove expected routing/NAT: {peers!r}, expected {expected_peer}")
++    return {"expected": expected_peer, "observed": peers}
++
++
++def wait_background_socket(namespace, udp, children):
++    """Bound readiness checks to the auxiliary iperf port in its lab namespace."""
++    arguments = ["ss", "-H", "-n", "-u" if udp else "-t",
++                 "-a" if udp else "-l", "sport = :15202"]
++    deadline = time.monotonic() + 5
++    while True:
++        if any(child.poll() is not None for child in children):
++            raise RuntimeError("auxiliary iperf process exited before socket readiness")
++        response = ns_command(namespace, *arguments, check=False, timeout=1)
++        if response.returncode == 0 and response.stdout.strip():
++            return {"namespace": namespace, "arguments": arguments,
++                    "stdout": response.stdout, "epoch_seconds": time.time(),
++                    "monotonic_seconds": time.monotonic(),
++                    "scope": "socket readiness, not a timestamp of the first data packet"}
++        if time.monotonic() >= deadline:
++            raise RuntimeError("auxiliary iperf socket did not become ready")
++        time.sleep(0.02)
++
++
++def start_background_udp(args, namespaces, external, affinity, root, processes, logs):
++    """Start an opposite-direction UDP load before the measured TCP command."""
++    family = ["-6"] if args.ipv6 else []
++    server_command = cpu_command([
++        "ip", "netns", "exec", namespaces[2], "iperf3", "-s", "--json",
++        *family, "-B", external, "-p", "15202",
++    ], affinity[3] if affinity else None)
++    server_log = (root / "iperf-background-server.log").open("w")
++    logs.append(server_log)
++    server = subprocess.Popen(server_command, stdout=server_log, stderr=server_log)
++    processes.append(server)
++    wait_background_socket(namespaces[2], False, [server])
++    arguments = cpu_command([
++        "ip", "netns", "exec", namespaces[0], "iperf3", "-c", external,
++        *family, "-p", "15202", "--json", "--get-server-output",
++        "-u", "-b", args.background_udp_bandwidth, "-l", "1200", "-P", "1",
++        "-O", "0", "-t", str(args.seconds + 5),
++        *([] if args.reverse else ["-R"]),
++    ], affinity[2] if affinity else None)
++    stdout_path, stderr_path = root / "iperf-background.json", root / "iperf-background.stderr"
++    stdout, stderr = stdout_path.open("w"), stderr_path.open("w")
++    logs.extend((stdout, stderr))
++    started = {"epoch_seconds": time.time(), "monotonic_seconds": time.monotonic()}
++    process = subprocess.Popen(arguments, stdout=stdout, stderr=stderr)
++    processes.append(process)
++    ready = wait_background_socket(namespaces[2], True, [server, process])
++    return {"process": process, "server": server, "command": arguments,
++            "server_command": server_command, "command_start": started,
++            "socket_ready": ready, "stdout_path": stdout_path, "stderr_path": stderr_path,
++            "scheduler_at_start": process_scheduler(process)}
++
++
++def finish_background_udp(background, args, expected_peer, main_start, main_finished):
++    """Retain the complete auxiliary result and its deliberately wider window."""
++    process = background["process"]
++    # A naturally completed TCP command must still have concurrent UDP load.
++    # The caller captures this before waiting for ping or collecting counters.
++    if not background["active_after_main"]:
++        raise RuntimeError("auxiliary UDP ended before the main TCP command completed")
++    elapsed = time.monotonic() - background["command_start"]["monotonic_seconds"]
++    process.wait(timeout=max(0.001, args.seconds + 20 - elapsed))
++    finished = {"epoch_seconds": time.time(), "monotonic_seconds": time.monotonic()}
++    stdout, stderr = background["stdout_path"].read_text(), background["stderr_path"].read_text()
++    try:
++        iperf = json.loads(stdout)
++    except json.JSONDecodeError as error:
++        raise RuntimeError("invalid auxiliary iperf output: " + stdout + stderr) from error
++    if process.returncode or "error" in iperf or iperf.get("end", {}).get("sum_received", {}).get("bytes", 0) <= 0:
++        raise RuntimeError("auxiliary iperf failed/no received data: " + stdout + stderr)
++    proof = iperf_peer_proof(iperf, expected_peer)
++    receiver = iperf["server_output_json"] if args.reverse else iperf
++    return {
++        "transport": "udp", "direction": "forward" if args.reverse else "reverse",
++        "application_bandwidth_requested": args.background_udp_bandwidth,
++        "streams": 1, "udp_payload_bytes": 1200, "requested_duration_seconds": args.seconds + 5,
++        "command": background["command"], "server_command": background["server_command"],
++        "command_start": background["command_start"], "command_finish_observed": finished,
++        "socket_ready": background["socket_ready"], "active_after_main_command": True,
++        "main_command_start": main_start, "main_command_finish_observed": main_finished,
++        "scheduler_at_start": background["scheduler_at_start"], "external_peer_proof": proof,
++        "iperf": iperf, "receiver_intervals": receiver.get("intervals", []),
++        "scope": "auxiliary whole-test UDP loss includes load before/after main TCP; retain receiver intervals for analysis, not exactly aligned loss during TCP",
++        "cpu_affinity_scope": "auxiliary client/server share the main iperf client/server CPUs when affinity is requested; added application CPU contention is part of both variants",
++        "clock_scope": "command spawn/readiness/wait-observation clocks; iperf interval boundaries are relative to its internal test start, not exact spawn-clock boundaries",
++    }
++
++
+ def run(args):
+     if sys.platform != "linux" or os.geteuid() != 0:
+         raise RuntimeError("requires root in an isolated Linux test VM")
+@@ -360,13 +463,23 @@ def run(args):
+             errors_before = [tun_write_errors(directory) for directory in directories]
+             scheduler_before = {role: process_scheduler(process) for role, process in daemon_roles.items()}
+             scheduler_before["iperf_server"] = process_scheduler(server)
++            background = None
++            if args.background_udp_bandwidth is not None:
++                background = start_background_udp(
++                    args, namespaces, external[1], affinity, root, processes, log_handles)
++                scheduler_before["background_iperf_server"] = process_scheduler(background["server"])
+             probe = latency_ping_start(namespaces[0], external[1], args, root, processes, log_handles)
+             before, started = cpu_seconds(daemons), time.monotonic()
+             measured, client_scheduler, command_start = measured_client(
+                 client + flags, args.seconds + 30, processes, affinity[2] if affinity else None)
+             wall, cpu = time.monotonic() - started, cpu_seconds(daemons) - before
++            command_finished = {"epoch_seconds": time.time(), "monotonic_seconds": time.monotonic()}
++            if background is not None:
++                background["active_after_main"] = background["process"].poll() is None
+             scheduler_after = {role: process_scheduler(process) for role, process in daemon_roles.items()}
+             scheduler_after["iperf_server"] = process_scheduler(server)
++            if background is not None:
++                scheduler_after["background_iperf_server"] = process_scheduler(background["server"])
+             latency = latency_ping_finish(probe, command_start, args.seconds)
+             kernel_after = [network_statistics(ns, index < 2) for index, ns in enumerate(namespaces)]
+             routing_after = [routing_statistics(ns) for ns in namespaces]
+@@ -377,15 +490,16 @@ def run(args):
+                 raise RuntimeError("invalid iperf output: " + measured.stdout + measured.stderr) from error
+             if measured.returncode or "error" in iperf or iperf.get("end", {}).get("sum_received", {}).get("bytes", 0) <= 0:
+                 raise RuntimeError("iperf failed/no received data: " + measured.stdout + measured.stderr)
+-            peers = [entry.get("remote_host") for entry in iperf.get("server_output_json", {}).get("start", {}).get("connected", [])]
+             expected_peer = overlay[0] if args.ipv6 else external[0]
+-            if not peers or any(ipaddress.ip_address(peer) != ipaddress.ip_address(expected_peer) for peer in peers):
+-                raise RuntimeError(f"external peer address does not prove expected routing/NAT: {peers!r}, expected {expected_peer}")
++            peer_proof = iperf_peer_proof(iperf, expected_peer)
+             udp_after = [udp_statistics(tinc, directory) for directory in directories]
+             deltas = [counter_delta(before, after) for before, after in zip(udp_before, udp_after)]
+             states_after = [node_state(tinc, directories[i], names[1 - i]) for i in range(2)]
+             if not ready_states(states_after, args):
+                 raise RuntimeError("VPN transport degraded during measurement: " + json.dumps(states_after))
++            background_result = finish_background_udp(
++                background, args, expected_peer, command_start, command_finished
++            ) if background is not None else None
+             result = {
+                 "benchmark": "kernel-tun-routed-gateway-iperf3",
+                 "scope": "three isolated Linux namespaces on one native host; laboratory external endpoint, no physical WAN",
+@@ -395,7 +509,7 @@ def run(args):
+                              "namespace_inodes": namespace_inodes,
+                              "underlay": underlay, "overlay": overlay, "external": external,
+                              "external_cidr": external_cidr, "overlay_cidr": overlay_cidr},
+-                "external_peer_proof": {"expected": expected_peer, "observed": peers,
++                "external_peer_proof": {**peer_proof,
+                                         "external_route_to_overlay_returncode": return_route.returncode,
+                                         "external_route_to_overlay_stdout": return_route.stdout,
+                                         "external_route_to_overlay_stderr": return_route.stderr},
+@@ -408,6 +522,7 @@ def run(args):
+                 "application_bandwidth_requested": args.bandwidth,
+                 "application_bandwidth_scope": "iperf target per stream; 0 means unlimited",
+                 "application_socket_buffer_requested": args.socket_buffer,
++                "background_udp": background_result,
+                 "udp_payload_bytes": payload if args.udp else None,
+                 "latency_ping": latency, "iperf_sender_rtt": iperf_sender_rtt(iperf, args.reverse),
+                 "peer_state": states, "peer_state_after": states_after,
+@@ -418,7 +533,11 @@ def run(args):
+                 "kernel_network_stats_delta": [network_delta(b, a) for b, a in zip(kernel_before, kernel_after)],
+                 "routing_before": routing_before, "routing_after": routing_after,
+                 "firewall_counter_scope": "iptables-save counters; NAT rules count first packet of a tracked flow, not its entire byte volume",
+-                "counter_delta_window": "full client command including omitted first second and ping drain; sequential snapshots outside daemon CPU interval",
++                "counter_delta_window": (
++                    "full main client command, omitted first second, auxiliary UDP startup and a post-main tail through ping/counter collection; auxiliary whole-test loss has a wider window; sequential snapshots outside daemon CPU interval"
++                    if background is not None else
++                    "full client command including omitted first second and ping drain; sequential snapshots outside daemon CPU interval"
++                ),
+                 "tun_write_errors_before": errors_before, "tun_write_errors_after": errors_after,
+                 "tun_write_errors_delta": [a - b for b, a in zip(errors_before, errors_after)],
+                 "wall_seconds": round(wall, 4), "tincd_cpu_seconds": round(cpu, 4),
+@@ -444,7 +563,8 @@ def run(args):
+             }
+             print(json.dumps(result, sort_keys=True))
+         except Exception:
+-            for path in [*(directory / "daemon.log" for directory in directories), root / "iperf-server.log"]:
++            for path in [*(directory / "daemon.log" for directory in directories), root / "iperf-server.log",
++                         root / "iperf-background-server.log", root / "iperf-background.json", root / "iperf-background.stderr"]:
+                 if path.exists():
+                     print(f"{path.name}:\n{path.read_text()[-10000:]}", file=sys.stderr)
+             raise
+@@ -460,7 +580,7 @@ def run(args):
+                 cleanup_command("ip", "link", "del", interface)
+ 
+ 
+-def parse_args():
++def parse_args(argv=None):
+     parser = argparse.ArgumentParser(description=__doc__)
+     parser.add_argument("--tinc", required=True)
+     parser.add_argument("--tincd", required=True)
+@@ -475,6 +595,8 @@ def parse_args():
+     parser.add_argument("--reverse", action="store_true")
+     parser.add_argument("--udp", action="store_true")
+     parser.add_argument("--bandwidth", default="0", help="iperf target per stream, 0=unlimited")
++    parser.add_argument("--background-udp-bandwidth", type=positive_bitrate,
++                        help="optional one-stream opposite-direction UDP load (e.g.100M), only with unlimited TCP main")
+     parser.add_argument("--packet-length", type=int)
+     parser.add_argument("--streams", type=int, default=1)
+     parser.add_argument("--socket-buffer")
+@@ -482,7 +604,7 @@ def parse_args():
+     parser.add_argument("--latency-ping", action="store_true")
+     parser.add_argument("--ping-cpu", type=int)
+     parser.add_argument("--cpu-affinity", nargs=4, type=int, metavar=("CLIENT_TINC", "GATEWAY_TINC", "IPERF_CLIENT", "IPERF_SERVER"))
+-    args = parser.parse_args()
++    args = parser.parse_args(argv)
+     if args.seconds < 1 or not (1280 if args.ipv6 else 576) <= args.mtu <= 1400:
+         parser.error("positive --seconds and MTU 576..1400 (IPv6:1280..1400) required")
+     if not (1280 if args.ipv6 else 576) <= args.external_mtu <= 65535:
+@@ -491,6 +613,11 @@ def parse_args():
+         parser.error("--streams must be 1..128")
+     if args.packet_length is not None and (not args.udp or not 1 <= args.packet_length <= args.mtu - (48 if args.ipv6 else 28)):
+         parser.error("--packet-length requires --udp and must fit the configured MTU")
++    if args.background_udp_bandwidth is not None:
++        if args.udp or args.bandwidth != "0":
++            parser.error("--background-udp-bandwidth requires unlimited TCP main (--bandwidth 0, no --udp)")
++        if 1200 > min(args.mtu, args.external_mtu) - (48 if args.ipv6 else 28):
++            parser.error("--background-udp-bandwidth requires both MTUs to fit a 1200-byte UDP payload")
+     available = os.sched_getaffinity(0) if hasattr(os, "sched_getaffinity") else set()
+     if args.cpu_affinity and (len(set(args.cpu_affinity)) != 4 or not set(args.cpu_affinity) <= available):
+         parser.error("--cpu-affinity requires four distinct available Linux CPUs")
+diff --git a/test/unit/meson.build b/test/unit/meson.build
+index b584fb19..ae8a4d5c 100644
+--- a/test/unit/meson.build
++++ b/test/unit/meson.build
+@@ -76,6 +76,10 @@ tests = {
+ }
+ 
+ if os_name == 'linux' and can_wrap
++  tests += {'udp_keepalive': {
++    'code': 'test_udp_keepalive.c',
++    'mock': ['gettimeofday', 'sptps_send_record', 'randomize'],
++  }}
+   tests += {'sptps_start': {
+     'code': 'test_sptps_start.c',
+     'mock': ['send_request', 'send_sptps_data', 'send_udp_info', 'send_mtu_info', 'route'],
+diff --git a/examples/linux/mesh/mesh1/tinc.conf b/examples/linux/mesh/mesh1/tinc.conf
+new file mode 100644
+index 00000000..2ee5b201
+--- /dev/null
++++ b/examples/linux/mesh/mesh1/tinc.conf
+@@ -0,0 +1,11 @@
++Name = mesh1
++Interface = tincmesh0
++DeviceType = tap
++Mode = switch
++Port = 655
++AutoConnect = no
++LocalDiscovery = no
++Broadcast = mst
++StrictSubnets = no
++Compression = 0
++UDPDiscoveryKeepaliveInterval = 6
+diff --git a/examples/linux/mesh/mesh2/tinc.conf b/examples/linux/mesh/mesh2/tinc.conf
+new file mode 100644
+index 00000000..3f616383
+--- /dev/null
++++ b/examples/linux/mesh/mesh2/tinc.conf
+@@ -0,0 +1,12 @@
++Name = mesh2
++Interface = tincmesh0
++DeviceType = tap
++Mode = switch
++Port = 655
++ConnectTo = mesh1
++AutoConnect = no
++LocalDiscovery = no
++Broadcast = mst
++StrictSubnets = no
++Compression = 0
++UDPDiscoveryKeepaliveInterval = 6
+diff --git a/examples/linux/mesh/mesh3/tinc.conf b/examples/linux/mesh/mesh3/tinc.conf
+new file mode 100644
+index 00000000..b56d2bf5
+--- /dev/null
++++ b/examples/linux/mesh/mesh3/tinc.conf
+@@ -0,0 +1,12 @@
++Name = mesh3
++Interface = tincmesh0
++DeviceType = tap
++Mode = switch
++Port = 655
++ConnectTo = mesh1
++AutoConnect = no
++LocalDiscovery = no
++Broadcast = mst
++StrictSubnets = no
++Compression = 0
++UDPDiscoveryKeepaliveInterval = 6
+diff --git a/examples/linux/mesh/tinc-down b/examples/linux/mesh/tinc-down
+new file mode 100755
+index 00000000..4d61fb22
+--- /dev/null
++++ b/examples/linux/mesh/tinc-down
+@@ -0,0 +1,5 @@
++#!/bin/sh
++set -eu
++
++: "${INTERFACE:?tinc must set INTERFACE}"
++ip link set dev "$INTERFACE" down
+diff --git a/examples/linux/mesh/tinc-up b/examples/linux/mesh/tinc-up
+new file mode 100755
+index 00000000..6675f6fd
+--- /dev/null
++++ b/examples/linux/mesh/tinc-up
+@@ -0,0 +1,29 @@
++#!/bin/sh
++set -eu
++
++: "${INTERFACE:?tinc must set INTERFACE}"
++
++# Keep each node's name, MAC and IP addresses unique in this Ethernet segment.
++case "${NAME:?tinc must set NAME}" in
++    mesh1)
++        mesh_mac=02:77:78:00:00:01
++        mesh_ipv4=10.78.0.1/24
++        mesh_ipv6=fd77:78::1/64
++        ;;
++    mesh2)
++        mesh_mac=02:77:78:00:00:02
++        mesh_ipv4=10.78.0.2/24
++        mesh_ipv6=fd77:78::2/64
++        ;;
++    mesh3)
++        mesh_mac=02:77:78:00:00:03
++        mesh_ipv4=10.78.0.3/24
++        mesh_ipv6=fd77:78::3/64
++        ;;
++    *) printf '%s\n' "Unknown mesh node: $NAME; configure tinc-up first" >&2; exit 1 ;;
++esac
++
++ip link set dev "$INTERFACE" address "$mesh_mac" mtu 1400
++ip address replace "$mesh_ipv4" dev "$INTERFACE"
++ip -6 address replace "$mesh_ipv6" dev "$INTERFACE"
++ip link set dev "$INTERFACE" up
+diff --git a/test/benchmark/nat_keepalive_environment.py b/test/benchmark/nat_keepalive_environment.py
+new file mode 100644
+index 00000000..ae9e507d
+--- /dev/null
++++ b/test/benchmark/nat_keepalive_environment.py
+@@ -0,0 +1,74 @@
++#!/usr/bin/env python3
++"""Check the NAT regression's timing analysis without network operations."""
++
++import importlib.util
++from pathlib import Path
++import sys
++from types import SimpleNamespace
++import unittest
++from unittest.mock import patch
++
++network = Path(__file__).resolve().parents[1] / "network"
++sys.path.insert(0, str(network))
++spec = importlib.util.spec_from_file_location("nat_keepalive", network / "nat_keepalive.py")
++benchmark = importlib.util.module_from_spec(spec)
++spec.loader.exec_module(benchmark)
++
++
++def events(times):
++    return [{"event": "outbound_udp", "monotonic_seconds": stamp} for stamp in times]
++
++
++class KeepaliveEnvironmentTests(unittest.TestCase):
++    def test_six_second_service_preserves_eight_second_mapping(self):
++        result = benchmark.mapping_windows(events([99.9, 105.9, 111.9, 117.9]), 100, 119)
++        self.assertEqual(result["expired_windows_monotonic_seconds"], [])
++        self.assertEqual(result["outbound_packets_during_idle"], 3)
++        self.assertAlmostEqual(result["maximum_outbound_gap_seconds"], 6)
++
++    def test_ten_second_service_exposes_expired_windows_and_stale_tail(self):
++        result = benchmark.mapping_windows(events([100, 110]), 100, 119)
++        self.assertEqual(result["expired_windows_monotonic_seconds"], [[108, 110], [118, 119]])
++        self.assertEqual(result["last_outbound_age_seconds"], 9)
++        self.assertEqual(result["maximum_outbound_gap_seconds"], 10)
++
++    def test_no_idle_service_expires_even_without_an_inbound_packet(self):
++        result = benchmark.mapping_windows(events([100]), 100, 119)
++        self.assertEqual(result["expired_windows_monotonic_seconds"], [[108, 119]])
++        self.assertEqual(result["outbound_packets_during_idle"], 0)
++
++    def test_capture_needs_an_actual_outbound_anchor_and_ignores_future_packets(self):
++        with self.assertRaisesRegex(RuntimeError, "warmup"):
++            benchmark.mapping_windows(events([106]), 100, 119)
++        result = benchmark.mapping_windows(events([100, 106, 125]), 100, 119)
++        self.assertEqual(result["expired_windows_monotonic_seconds"], [[114, 119]])
++        self.assertEqual(result["last_outbound_age_seconds"], 13)
++
++    def test_counter_parser_requires_real_accept_and_drop_rules(self):
++        raw = "[12:600] -A TINCNAT -m recent --rcheck --seconds 8 --name TINCNAT --rdest -j ACCEPT\n[3:180] -A TINCNAT -j DROP\n"
++        with patch.object(benchmark, "ns_command", return_value=SimpleNamespace(stdout=raw)):
++            result = benchmark.firewall_counters("unused")
++        self.assertEqual(result["accept_packets"], 12)
++        self.assertEqual(result["drop_packets"], 3)
++        with patch.object(benchmark, "ns_command", return_value=SimpleNamespace(stdout="")):
++            with self.assertRaisesRegex(RuntimeError, "NAT-model counter"):
++                benchmark.firewall_counters("unused")
++
++    def test_negative_ten_is_explicit_and_default_uses_the_actual_binary_default(self):
++        base = ["--tinc", "/unused/tinc", "--tincd", "/unused/tincd"]
++        args = benchmark.parse_args(base)
++        self.assertFalse(args.negative_ten)
++        self.assertFalse(args.expect_expiry)
++        self.assertTrue(benchmark.parse_args(base + ["--negative-ten"]).negative_ten)
++        self.assertTrue(benchmark.parse_args(base + ["--expect-expiry"]).expect_expiry)
++
++    def test_host_guard_precedes_any_network_operation(self):
++        args = benchmark.parse_args(["--tinc", "/unused/tinc", "--tincd", "/unused/tincd"])
++        with patch.object(benchmark.sys, "platform", "darwin"), patch.object(benchmark, "command") as command:
++            with self.assertRaisesRegex(RuntimeError, "isolated Linux"):
++                benchmark.run(args)
++            command.assert_not_called()
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/test/network/mesh_network.py b/test/network/mesh_network.py
+new file mode 100644
+index 00000000..db85b960
+--- /dev/null
++++ b/test/network/mesh_network.py
+@@ -0,0 +1,383 @@
++#!/usr/bin/env python3
++"""Verify the shipped Linux TAP/switch profiles in an isolated flat network.
++
++Requires Linux root, iproute2, iptables, ping and a real TAP device. Three tinc
++nodes, an underlay bridge and a bridge-attached endpoint live only in disposable
++network namespaces. This is a correctness test, not a throughput benchmark.
++"""
++
++import argparse
++import hashlib
++import json
++import os
++from pathlib import Path
++import select
++import shutil
++import signal
++import subprocess
++import sys
++import tempfile
++import time
++import uuid
++
++from tun_benchmark import cleanup_command, command, measurement_environment, node_state, stop_process
++
++
++INTERFACE = "tincmesh0"
++NAMES = ("mesh1", "mesh2", "mesh3")
++IPV4 = ("10.78.0.1", "10.78.0.2", "10.78.0.3")
++IPV6 = ("fd77:78::1", "fd77:78::2", "fd77:78::3")
++MACS = ("02:77:78:00:00:01", "02:77:78:00:00:02", "02:77:78:00:00:03")
++
++RECEIVE_MARKER = r'''
++import json, socket, struct, sys, time
++interface, marker = sys.argv[1], bytes.fromhex(sys.argv[2])
++sock = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(0x88b5))
++sock.bind((interface, 0))
++sock.setsockopt(263, 1, struct.pack("IHH8s", socket.if_nametoindex(interface), 1, 0, b""))
++print(json.dumps({"ready": True}), flush=True)
++deadline, packets = time.monotonic() + 2, []
++while time.monotonic() < deadline:
++    sock.settimeout(max(0.001, deadline - time.monotonic()))
++    try:
++        data, address = sock.recvfrom(2048)
++    except socket.timeout:
++        break
++    if address[2] != socket.PACKET_OUTGOING and data[14:] == marker:
++        packets.append({"destination_mac": data[:6].hex(":"), "source_mac": data[6:12].hex(":"), "bytes": len(data)})
++        deadline = min(deadline, time.monotonic() + 0.15)
++print(json.dumps({"packets": packets}), flush=True)
++'''
++
++SEND_MARKER = r'''
++import socket, sys
++sock = socket.socket(socket.AF_PACKET, socket.SOCK_RAW)
++sock.bind((sys.argv[1], 0))
++packet = bytes.fromhex(sys.argv[2])
++assert sock.send(packet) == len(packet)
++'''
++
++
++def ns_command(namespace, *arguments, **kwargs):
++    return command("ip", "netns", "exec", namespace, *arguments, **kwargs)
++
++
++def marker_exchange(source, receivers, destination, processes, expected=True):
++    """Send a non-IP Ethernet frame and bound every receiver and readiness wait."""
++    marker = ("tinc-flat-mesh:" + uuid.uuid4().hex).encode()
++    frame = bytes.fromhex(destination.replace(":", "") + source[2].replace(":", "") + "88b5") + marker
++    children = []
++    for namespace, interface in receivers:
++        process = subprocess.Popen([
++            "ip", "netns", "exec", namespace, "python3", "-u", "-c", RECEIVE_MARKER,
++            interface, marker.hex(),
++        ], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
++        processes.append(process)
++        children.append((namespace, interface, process))
++        if not select.select([process.stdout], [], [], 3)[0] or process.stdout.readline().strip() != '{"ready": true}':
++            raise RuntimeError("Ethernet marker receiver did not become ready")
++    ns_command(source[0], "python3", "-c", SEND_MARKER, source[1], frame.hex(), timeout=3)
++    results = []
++    for namespace, interface, process in children:
++        stdout, stderr = process.communicate(timeout=4)
++        if process.returncode:
++            raise RuntimeError("Ethernet marker receiver failed: " + stdout + stderr)
++        result = {"namespace": namespace, "interface": interface, **json.loads(stdout)}
++        results.append(result)
++    proof = {"source_namespace": source[0], "source_interface": source[1],
++             "destination_mac": destination, "ethertype": "0x88b5", "payload_hex": marker.hex(),
++             "expected_received": expected, "receivers": results}
++    if any(len(result["packets"]) != (1 if expected else 0) for result in results):
++        raise RuntimeError("Ethernet delivery/duplication check failed: " + json.dumps(proof))
++    return proof
++
++
++def ping_probe(namespace, address, payload=32, should_work=True):
++    ipv6 = ":" in address
++    response = ns_command(namespace, "env", "LC_ALL=C", "ping", *(["-6"] if ipv6 else []),
++                          "-n", "-c", "1", "-W", "2", "-w", "3", "-M", "do",
++                          "-s", str(payload), address, check=False, timeout=5)
++    proof = {"namespace": namespace, "address": address, "payload_bytes": payload,
++             "expected_success": should_work, "returncode": response.returncode,
++             "stdout": response.stdout, "stderr": response.stderr}
++    if bool(response.returncode == 0) != should_work:
++        raise RuntimeError("flat-network ping check failed: " + json.dumps(proof))
++    return proof
++
++
++def wait_peer(tinc, directory, peer, processes, udp=True):
++    """Require live daemons and a usable UDP path for the requested direct peer."""
++    deadline, history = time.monotonic() + 30, []
++    while True:
++        if any(process.poll() is not None for process in processes):
++            raise RuntimeError("tinc daemon exited while establishing mesh")
++        try:
++            state = node_state(tinc, directory, peer, timeout=3)
++        except (RuntimeError, subprocess.SubprocessError) as error:
++            history.append({"error": str(error)})
++            if time.monotonic() >= deadline:
++                raise RuntimeError("mesh peer did not become ready: " + json.dumps(history[-4:])) from error
++            time.sleep(0.1)
++            continue
++        history.append(state)
++        if state["reachable"] and (not udp or (state["udp_confirmed"] and state["minmtu"] >= 1414)):
++            return state
++        if time.monotonic() >= deadline:
++            raise RuntimeError("mesh peer did not become ready: " + json.dumps(history[-4:]))
++        time.sleep(0.1)
++
++
++def profile_snapshot(profiles):
++    files = [*(profiles / name / "tinc.conf" for name in NAMES), profiles / "tinc-up", profiles / "tinc-down"]
++    return {str(path.relative_to(profiles)): {"sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
++                                             "contents": path.read_text()} for path in files}
++
++
++def run(args):
++    if sys.platform != "linux" or os.geteuid() != 0:
++        raise RuntimeError("requires root in an isolated Linux test VM")
++    for tool in ("ip", "iptables", "iptables-save", "sysctl", "ping", "python3"):
++        if not shutil.which(tool):
++            raise RuntimeError("required tool unavailable: " + tool)
++    if not Path("/dev/net/tun").exists():
++        raise RuntimeError("/dev/net/tun is required")
++    tinc, tincd = str(Path(args.tinc).resolve()), str(Path(args.tincd).resolve())
++    profiles = Path(args.profiles).resolve()
++    snapshots = profile_snapshot(profiles)
++    token = uuid.uuid4().hex[:8]
++    nodes = ["tm" + token + str(index) for index in range(1, 4)]
++    underlay_namespace, endpoint_namespace = "tmu" + token, "tme" + token
++    namespaces = [*nodes, underlay_namespace, endpoint_namespace]
++    underlay = [f"192.0.2.{index}" for index in range(1, 4)]
++    interfaces = [("mn" + token + str(index), "mu" + token + str(index)) for index in range(3)]
++    endpoint_interfaces = ("me" + token, "mv" + token)
++    processes, daemons, logs, created_namespaces, created_links = [], [], [], [], []
++    result = {"test": "linux-flat-ethernet-mesh", "status": "incomplete",
++              "scope": "three isolated TAP/switch tinc nodes; lab-only underlay bridge and bridge-attached endpoint; no physical WAN or throughput claim",
++              "profiles": snapshots,
++              "environment": measurement_environment(tinc, tincd, tincd),
++              "topology": {"nodes": dict(zip(NAMES, nodes)), "underlay_namespace": underlay_namespace,
++                           "endpoint_namespace": endpoint_namespace, "underlay_addresses": underlay,
++                           "ipv4": IPV4, "ipv6": IPV6, "macs": MACS},
++              "checks": {}}
++    with tempfile.TemporaryDirectory(prefix="tinc-flat-mesh-", dir="/tmp") as temporary:
++        root = Path(temporary)
++        directories = [root / name for name in NAMES]
++        try:
++            for namespace in namespaces:
++                command("ip", "netns", "add", namespace)
++                created_namespaces.append(namespace)
++                command("ip", "-n", namespace, "link", "set", "lo", "up")
++            for namespace in nodes:
++                ns_command(namespace, "sysctl", "-q", "-w", "net.ipv4.ip_forward=0",
++                           "net.ipv6.conf.all.forwarding=0")
++            result["topology"]["namespace_inodes"] = {
++                ns: os.stat("/var/run/netns/" + ns).st_ino for ns in namespaces}
++            command("ip", "-n", underlay_namespace, "link", "add", "brunderlay", "type", "bridge")
++            command("ip", "-n", underlay_namespace, "link", "set", "brunderlay", "up")
++            for index, (node_interface, bridge_interface) in enumerate(interfaces):
++                command("ip", "link", "add", node_interface, "type", "veth", "peer", "name", bridge_interface)
++                created_links.extend((node_interface, bridge_interface))
++                command("ip", "link", "set", node_interface, "netns", nodes[index])
++                command("ip", "link", "set", bridge_interface, "netns", underlay_namespace)
++                command("ip", "-n", underlay_namespace, "link", "set", bridge_interface, "master", "brunderlay", "up")
++                command("ip", "-n", nodes[index], "addr", "add", underlay[index] + "/24", "dev", node_interface)
++                ns_command(nodes[index], "sysctl", "-q", "-w", f"net.ipv6.conf.{node_interface}.disable_ipv6=1")
++                command("ip", "-n", nodes[index], "link", "set", node_interface, "up")
++                # Only tinc's encrypted transport is accepted from the underlay.
++                ns_command(nodes[index], "iptables", "-A", "INPUT", "-i", node_interface,
++                           "-m", "conntrack", "--ctstate", "ESTABLISHED,RELATED", "-j", "ACCEPT")
++                for protocol in ("tcp", "udp"):
++                    ns_command(nodes[index], "iptables", "-A", "INPUT", "-i", node_interface,
++                               "-p", protocol, "--dport", "655", "-j", "ACCEPT")
++                ns_command(nodes[index], "iptables", "-A", "INPUT", "-i", node_interface, "-j", "DROP")
++                ns_command(nodes[index], "iptables", "-A", "FORWARD", "-i", node_interface, "-j", "DROP")
++                ns_command(nodes[index], "iptables", "-A", "FORWARD", "-o", node_interface, "-j", "DROP")
++
++            # Block leaf-to-leaf UDP before startup, so a stale confirmed direct
++            # path cannot mask whether relay operation actually works.
++            for index, peer in ((1, 2), (2, 1)):
++                ns_command(nodes[index], "iptables", "-A", "OUTPUT", "-p", "udp", "-d", underlay[peer], "-j", "DROP")
++            hosts = []
++            for index, directory in enumerate(directories):
++                directory.mkdir(mode=0o700)
++                command(tinc, "-b", "-c", str(directory), "init", NAMES[index])
++                # Exercise the actual shipped profile and hooks. Only bind and
++                # sandbox settings belong to this disposable test topology.
++                (directory / "tinc.conf").write_bytes((profiles / NAMES[index] / "tinc.conf").read_bytes())
++                with (directory / "tinc.conf").open("a") as config:
++                    config.write(f"\nAddressFamily = ipv4\nBindToAddress = {underlay[index]}\nSandbox = off\n")
++                command(tinc, "-c", str(directory), "set", "Port", "655")
++                command(tinc, "-c", str(directory), "set", "Address", underlay[index])
++                hosts.append((directory / "hosts" / NAMES[index]).read_bytes())
++                for hook in ("tinc-up", "tinc-down"):
++                    target = directory / hook
++                    target.write_bytes((profiles / hook).read_bytes())
++                    target.chmod(0o700)
++            for directory in directories:
++                for name, host in zip(NAMES, hosts):
++                    (directory / "hosts" / name).write_bytes(host)
++            for index, directory in enumerate(directories):
++                log = (directory / "daemon.log").open("w")
++                logs.append(log)
++                process = subprocess.Popen([
++                    "ip", "netns", "exec", nodes[index], tincd, "-c", str(directory),
++                    "-D", "-d2", "--pidfile=" + str(directory / "pid"),
++                ], stdout=log, stderr=log)
++                processes.append(process)
++                daemons.append(process)
++                deadline = time.monotonic() + 10
++                while "Ready" not in (directory / "daemon.log").read_text():
++                    if process.poll() is not None or time.monotonic() >= deadline:
++                        raise RuntimeError("mesh daemon did not become ready: " + NAMES[index])
++                    time.sleep(0.02)
++
++            result["checks"]["seed_udp_peers"] = [
++                {"source": NAMES[index], "peer": NAMES[peer],
++                 **wait_peer(tinc, directories[index], NAMES[peer], daemons)}
++                for index, peer in ((0, 1), (0, 2), (1, 0), (2, 0))]
++            # IPv6 DAD completes independently of tinc's daemon-ready message.
++            deadline = time.monotonic() + 5
++            while any("tentative" in command("ip", "-n", ns, "-6", "address", "show", "dev", INTERFACE).stdout for ns in nodes):
++                if time.monotonic() >= deadline:
++                    raise RuntimeError("mesh IPv6 address did not finish DAD")
++                time.sleep(0.05)
++            result["checks"]["pairwise_ipv4_ipv6"] = [
++                ping_probe(nodes[source], addresses[destination])
++                for addresses in (IPV4, IPV6) for source in range(3) for destination in range(3) if source != destination]
++            result["checks"]["underlay_plaintext_blocked"] = [
++                ping_probe(nodes[index], underlay[0], should_work=False) for index in (1, 2)]
++            neighbors = []
++            for index, namespace in enumerate(nodes):
++                tables = {family: json.loads(ns_command(namespace, "ip", "-j", *flags, "neigh", "show", "dev", INTERFACE).stdout)
++                          for family, flags in (("ipv4", []), ("ipv6", ["-6"]))}
++                for family, addresses in (("ipv4", IPV4), ("ipv6", IPV6)):
++                    for peer in range(3):
++                        if peer != index and not any(row.get("dst") == addresses[peer] and row.get("lladdr") == MACS[peer]
++                                                     for row in tables[family]):
++                            raise RuntimeError("ARP/NDP did not learn the peer MAC: " + json.dumps(tables))
++                neighbors.append({"node": NAMES[index], **tables})
++            result["checks"]["neighbor_discovery"] = neighbors
++            learned = [command(tinc, "-c", str(directory), "dump", "subnets").stdout for directory in directories]
++            for dump in learned:
++                if any(f"{mac} owner {name}" not in dump for mac, name in zip(MACS, NAMES)):
++                    raise RuntimeError("dynamic MAC learning not visible: " + dump)
++            result["checks"]["learned_mac_tables"] = dict(zip(NAMES, learned))
++            result["checks"]["broadcast"] = marker_exchange(
++                (nodes[1], INTERFACE, MACS[1]), [(nodes[0], INTERFACE), (nodes[2], INTERFACE)],
++                "ff:ff:ff:ff:ff:ff", processes)
++            result["checks"]["multicast"] = marker_exchange(
++                (nodes[1], INTERFACE, MACS[1]), [(nodes[0], INTERFACE), (nodes[2], INTERFACE)],
++                "33:33:00:00:00:01", processes)
++
++            # Suspend TCP transport briefly as well: successful leaf unicast
++            # can then only travel as UDP via mesh1, never TCP fallback/direct.
++            guarded = []
++            try:
++                for namespace in nodes:
++                    ns_command(namespace, "iptables", "-I", "OUTPUT", "1", "-p", "tcp", "-j", "DROP")
++                    guarded.append(namespace)
++                proof = marker_exchange((nodes[1], INTERFACE, MACS[1]), [(nodes[2], INTERFACE)], MACS[2], processes)
++                proof["scope"] = "leaf-to-leaf UDP blocked since startup and all three TCP transports blocked during this non-IP unicast; successful delivery requires UDP relay through mesh1"
++                result["checks"]["forced_udp_relay"] = proof
++            finally:
++                for namespace in guarded:
++                    ns_command(namespace, "iptables", "-D", "OUTPUT", "-p", "tcp", "-j", "DROP")
++            try:
++                daemons[0].send_signal(signal.SIGSTOP)
++                negative = marker_exchange((nodes[1], INTERFACE, MACS[1]), [(nodes[2], INTERFACE)], MACS[2], processes, expected=False)
++            finally:
++                daemons[0].send_signal(signal.SIGCONT)
++            result["checks"]["relay_pause_isolation"] = {"paused": negative, "recovered": marker_exchange(
++                (nodes[1], INTERFACE, MACS[1]), [(nodes[2], INTERFACE)], MACS[2], processes)}
++            result["checks"]["relay_firewall_counters"] = [ns_command(ns, "iptables-save", "-c").stdout for ns in nodes]
++            for index, peer in ((1, 2), (2, 1)):
++                ns_command(nodes[index], "iptables", "-D", "OUTPUT", "-p", "udp", "-d", underlay[peer], "-j", "DROP")
++            result["checks"]["direct_leaf_udp_after_unblocking"] = [
++                wait_peer(tinc, directories[index], NAMES[peer], daemons) for index, peer in ((1, 2), (2, 1))]
++
++            # Attach an ordinary Ethernet endpoint to mesh3 without IP routing.
++            command("ip", "-n", nodes[2], "link", "add", "brmesh0", "type", "bridge")
++            command("ip", "-n", nodes[2], "link", "set", "brmesh0", "address", MACS[2], "mtu", "1400", "up")
++            for address, bits in ((IPV4[2], 24), (IPV6[2], 64)):
++                command("ip", "-n", nodes[2], "address", "del", f"{address}/{bits}", "dev", INTERFACE)
++            command("ip", "-n", nodes[2], "link", "set", INTERFACE, "master", "brmesh0")
++            for address, bits in ((IPV4[2], 24), (IPV6[2], 64)):
++                command("ip", "-n", nodes[2], "address", "add", f"{address}/{bits}", "dev", "brmesh0", *(["nodad"] if ":" in address else []))
++            command("ip", "link", "add", endpoint_interfaces[0], "type", "veth", "peer", "name", endpoint_interfaces[1])
++            created_links.extend(endpoint_interfaces)
++            for interface, namespace in zip(endpoint_interfaces, (nodes[2], endpoint_namespace)):
++                command("ip", "link", "set", interface, "netns", namespace)
++                command("ip", "-n", namespace, "link", "set", interface, "mtu", "1400", "up")
++            command("ip", "-n", nodes[2], "link", "set", endpoint_interfaces[0], "master", "brmesh0")
++            endpoint_mac = "02:77:78:00:00:33"
++            command("ip", "-n", endpoint_namespace, "link", "set", endpoint_interfaces[1], "address", endpoint_mac)
++            for address, bits in (("10.78.0.33", 24), ("fd77:78::33", 64)):
++                command("ip", "-n", endpoint_namespace, "address", "add", f"{address}/{bits}", "dev", endpoint_interfaces[1], *(["nodad"] if ":" in address else []))
++            result["checks"]["bridge_endpoint_ipv4_ipv6"] = [
++                *(ping_probe(endpoint_namespace, address) for address in (*IPV4, *IPV6)),
++                *(ping_probe(ns, address) for ns in nodes[:2] for address in ("10.78.0.33", "fd77:78::33"))]
++            result["checks"]["bridge_endpoint_non_ip_unicast"] = marker_exchange(
++                (nodes[1], INTERFACE, MACS[1]), [(endpoint_namespace, endpoint_interfaces[1])], endpoint_mac, processes)
++            result["checks"]["mtu_1400"] = [
++                ping_probe(nodes[1], address, payload=1400 - overhead)
++                for address, overhead in ((IPV4[2], 28), (IPV6[2], 48), ("10.78.0.33", 28), ("fd77:78::33", 48))]
++            result["checks"]["oversized_1450_rejected"] = [
++                ping_probe(nodes[1], address, payload=1450 - overhead, should_work=False)
++                for address, overhead in ((IPV4[2], 28), (IPV6[2], 48))]
++            result["state"] = {
++                name: {kind: command(tinc, "-c", str(directory), "dump", kind).stdout
++                       for kind in ("nodes", "edges", "subnets", "connections")}
++                for name, directory in zip(NAMES, directories)}
++            result["namespace_routes"] = {ns: {family: command("ip", "-n", ns, *flags, "-j", "route", "show", "table", "all").stdout
++                                               for family, flags in (("ipv4", []), ("ipv6", ["-6"]))} for ns in namespaces}
++            result["ip_forwarding"] = {
++                name: ns_command(namespace, "sysctl", "-n", "net.ipv4.ip_forward",
++                                 "net.ipv6.conf.all.forwarding").stdout.split()
++                for name, namespace in zip(NAMES, nodes)
++            }
++            if any(values != ["0", "0"] for values in result["ip_forwarding"].values()):
++                raise RuntimeError("flat mesh unexpectedly enabled IP forwarding")
++            result["status"] = "passed"
++        except BaseException as error:
++            result["status"], result["error"] = "failed", str(error)
++            raise
++        finally:
++            for process in reversed(processes):
++                stop_process(process)
++            for log in logs:
++                log.close()
++            result["daemon_logs"] = {name: (directory / "daemon.log").read_text()
++                                     for name, directory in zip(NAMES, directories) if (directory / "daemon.log").exists()}
++            for namespace in reversed(created_namespaces):
++                cleanup_command("ip", "netns", "del", namespace)
++            for interface in created_links:
++                cleanup_command("ip", "link", "del", interface)
++            remaining = command("ip", "netns", "list", check=False).stdout
++            result["cleanup"] = {"remaining_created_namespaces": [ns for ns in created_namespaces if ns in remaining.split()]}
++            if result["cleanup"]["remaining_created_namespaces"]:
++                result["status"], result["error"] = "failed", "test namespace cleanup incomplete"
++            print(json.dumps(result, sort_keys=True))
++            if result["cleanup"]["remaining_created_namespaces"]:
++                raise RuntimeError("test namespace cleanup incomplete")
++
++
++def parse_args(argv=None):
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument("--tinc", required=True)
++    parser.add_argument("--tincd", required=True)
++    parser.add_argument("--profiles", default=str(Path(__file__).resolve().parents[2] / "examples" / "linux" / "mesh"))
++    return parser.parse_args(argv)
++
++
++def handle_termination(signum, _frame):
++    raise SystemExit(128 + signum)
++
++
++def main():
++    signal.signal(signal.SIGTERM, handle_termination)
++    run(parse_args())
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/test/network/nat_keepalive.py b/test/network/nat_keepalive.py
+new file mode 100644
+index 00000000..f1cff655
+--- /dev/null
++++ b/test/network/nat_keepalive.py
+@@ -0,0 +1,366 @@
++#!/usr/bin/env python3
++"""Check idle authenticated direct UDP through an outbound-refreshed NAT model.
++
++Three real tinc daemons use packet FDs in isolated Linux namespaces. An
++xt_recent filter models an eight-second, peer-specific inbound UDP mapping
++whose lifetime is refreshed only by the leaf's outbound packets. This is a
++deterministic short-timeout firewall/NAT simulator, not a public NAT router.
++No VPN record contents are inspected or modified.
++"""
++
++import argparse
++import json
++import os
++from pathlib import Path
++import re
++import shutil
++import signal
++import socket
++import subprocess
++import sys
++import tempfile
++import time
++import uuid
++
++from fork_network import packet
++from tun_benchmark import cleanup_command, command, measurement_environment
++from udp_gap import drain, node_state, send_packet, stop_daemon
++
++
++PORT = 16550
++EXPIRY_SECONDS = 8
++IDLE_SECONDS = 19
++CADENCE_LIMIT_SECONDS = 7.5
++NAMES = ("nat_seed", "nat_a", "nat_b")
++OVERLAY = ("10.79.0.1", "10.79.0.2", "10.79.0.3")
++
++CAPTURE_CODE = r'''
++import json, signal, socket, struct, sys, time
++interface, source, destination, port = sys.argv[1:]
++source, destination, port = socket.inet_aton(source), socket.inet_aton(destination), int(port)
++signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
++sock = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(0x0003))
++sock.bind((interface, 0))
++print(json.dumps({"event": "ready", "monotonic_seconds": time.monotonic()}), flush=True)
++while True:
++    data, address = sock.recvfrom(65535)
++    if address[2] != socket.PACKET_OUTGOING or len(data) < 42 or data[12:14] != b"\x08\x00":
++        continue
++    ip = data[14:]
++    header = (ip[0] & 15) * 4
++    if ip[0] >> 4 != 4 or header < 20 or ip[9] != 17 or ip[12:16] != source or ip[16:20] != destination:
++        continue
++    if len(ip) < header + 8:
++        continue
++    sport, dport, length = struct.unpack("!HHH", ip[header:header + 6])
++    if sport != port or dport != port:
++        continue
++    print(json.dumps({"event": "outbound_udp", "monotonic_seconds": time.monotonic(),
++                      "source_port": sport, "destination_port": dport, "udp_bytes": length}), flush=True)
++'''
++
++
++def ns_command(namespace, *arguments, **kwargs):
++    return command("ip", "netns", "exec", namespace, *arguments, **kwargs)
++
++
++def read_capture(path):
++    """Read complete JSON lines while the small header-only capture is live."""
++    text = path.read_text()
++    lines = text.splitlines()
++    if text and not text.endswith("\n"):
++        lines.pop()
++    return [json.loads(line) for line in lines if line]
++
++
++def mapping_windows(events, begin, end, expiry=EXPIRY_SECONDS):
++    """Compute outbound gaps and expired intervals from monotonic captures."""
++    times = sorted(event["monotonic_seconds"] for event in events
++                   if event.get("event") == "outbound_udp" and event["monotonic_seconds"] <= end)
++    earlier = [stamp for stamp in times if stamp <= begin]
++    if not earlier:
++        raise RuntimeError("no outbound warmup packet captured before the idle window")
++    points = [earlier[-1], *(stamp for stamp in times if stamp > begin), end]
++    expired = [[max(begin, left + expiry), right] for left, right in zip(points, points[1:])
++               if right > max(begin, left + expiry)]
++    return {"outbound_packets_during_idle": sum(begin < stamp <= end for stamp in times),
++            "outbound_times_monotonic_seconds": points[:-1],
++            "maximum_outbound_gap_seconds": max(right - left for left, right in zip(points, points[1:])),
++            "last_outbound_age_seconds": end - times[-1],
++            "expired_windows_monotonic_seconds": expired}
++
++
++def firewall_counters(namespace):
++    raw = ns_command(namespace, "iptables-save", "-c").stdout
++    result = {"raw": raw}
++    for target in ("ACCEPT", "DROP"):
++        match = re.search(r"^\[(\d+):(\d+)\] -A TINCNAT .*?-j " + target + r"$", raw, re.M)
++        if not match:
++            raise RuntimeError("could not find NAT-model counter: " + raw)
++        result[target.lower() + "_packets"] = int(match[1])
++    return result
++
++
++def wait_live(processes):
++    if any(process.poll() is not None for process in processes):
++        raise RuntimeError("a daemon or packet capture exited during the NAT test")
++
++
++def run(args):
++    if sys.platform != "linux" or os.geteuid() != 0:
++        raise RuntimeError("requires root in an isolated Linux test VM")
++    for tool in ("ip", "iptables", "iptables-save", "sysctl", "python3"):
++        if not shutil.which(tool):
++            raise RuntimeError("required tool unavailable: " + tool)
++    tinc, tincd = str(Path(args.tinc).resolve()), str(Path(args.tincd).resolve())
++    token = uuid.uuid4().hex[:8]
++    namespaces = ["tn" + token + str(index) for index in range(3)]
++    bridge_namespace = "tnu" + token
++    underlay = ["192.0.2." + str(index + 1) for index in range(3)]
++    interfaces = [("nn" + token + str(index), "nu" + token + str(index)) for index in range(3)]
++    expect_expiry = args.expect_expiry or args.negative_ten
++    processes, daemons, descriptors, logs, created_namespaces, created_links = [], [], [], [], [], []
++    result = {"test": "authenticated-idle-direct-udp-nat-model", "status": "incomplete",
++              "scope": "three isolated Linux tinc processes with real authenticated UDP; packet FDs replace application interfaces; peer-specific xt_recent inbound filter, not an actual public NAT router",
++              "mapping_expiry_seconds": EXPIRY_SECONDS, "minimum_idle_seconds": IDLE_SECONDS,
++              "application_packets_injected_during_idle": 0,
++              "keepalive_interval_override_seconds": 10 if args.negative_ten else None,
++              "expected_mapping_expiry": expect_expiry,
++              "environment": measurement_environment(tinc, tincd, tincd),
++              "topology": {"nodes": dict(zip(NAMES, namespaces)), "underlay_bridge_namespace": bridge_namespace,
++                           "underlay": underlay, "overlay": OVERLAY, "port": PORT}}
++    with tempfile.TemporaryDirectory(prefix="tinc-nat-keepalive-", dir="/tmp") as temporary:
++        root = Path(temporary)
++        directories = [root / name for name in NAMES]
++        capture_paths, capture_error_paths = [], []
++        try:
++            for namespace in (*namespaces, bridge_namespace):
++                command("ip", "netns", "add", namespace)
++                created_namespaces.append(namespace)
++                command("ip", "-n", namespace, "link", "set", "lo", "up")
++            command("ip", "-n", bridge_namespace, "link", "add", "brunderlay", "type", "bridge")
++            command("ip", "-n", bridge_namespace, "link", "set", "brunderlay", "up")
++            for index, (node_interface, bridge_interface) in enumerate(interfaces):
++                command("ip", "link", "add", node_interface, "type", "veth", "peer", "name", bridge_interface)
++                created_links.extend((node_interface, bridge_interface))
++                command("ip", "link", "set", node_interface, "netns", namespaces[index])
++                command("ip", "link", "set", bridge_interface, "netns", bridge_namespace)
++                command("ip", "-n", bridge_namespace, "link", "set", bridge_interface, "master", "brunderlay", "up")
++                command("ip", "-n", namespaces[index], "address", "add", underlay[index] + "/24", "dev", node_interface)
++                ns_command(namespaces[index], "sysctl", "-q", "-w", "net.ipv4.ip_forward=0",
++                           f"net.ipv6.conf.{node_interface}.disable_ipv6=1")
++                command("ip", "-n", namespaces[index], "link", "set", node_interface, "up")
++            # Leaves have only seed TCP control connections, never a direct edge.
++            for index, peer in ((1, 2), (2, 1)):
++                ns_command(namespaces[index], "iptables", "-A", "OUTPUT", "-p", "tcp", "-d", underlay[peer], "-j", "DROP")
++            a = namespaces[1]
++            ns_command(a, "iptables", "-N", "TINCNAT")
++            ns_command(a, "iptables", "-A", "OUTPUT", "-p", "udp", "-s", underlay[1], "-d", underlay[2],
++                       "--sport", str(PORT), "--dport", str(PORT), "-m", "recent", "--name", "TINCNAT", "--set", "--rdest")
++            ns_command(a, "iptables", "-A", "INPUT", "-p", "udp", "-s", underlay[2], "-d", underlay[1],
++                       "--sport", str(PORT), "--dport", str(PORT), "-j", "TINCNAT")
++            ns_command(a, "iptables", "-A", "TINCNAT", "-m", "recent", "--name", "TINCNAT", "--rcheck",
++                       "--rsource", "--seconds", str(EXPIRY_SECONDS), "-j", "ACCEPT")
++            ns_command(a, "iptables", "-A", "TINCNAT", "-j", "DROP")
++
++            hosts, parents = [], []
++            for index, directory in enumerate(directories):
++                directory.mkdir(mode=0o700)
++                command(tinc, "-b", "-c", str(directory), "init", NAMES[index])
++                parent, child = socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM)
++                parent.setblocking(False)
++                parents.append(parent)
++                descriptors.extend((parent, child))
++                config = (
++                    f"Name = {NAMES[index]}\nMode = router\nDeviceType = fd\nDevice = {child.fileno()}\n"
++                    f"Port = {PORT}\nAddressFamily = ipv4\nBindToAddress = {underlay[index]}\n"
++                    "AutoConnect = no\nLocalDiscovery = no\nBroadcast = no\nStrictSubnets = yes\n"
++                    "Sandbox = off\nCompression = 0\nKeyExpire = 3600\nUDPDiscovery = yes\n"
++                )
++                if index:
++                    config += "ConnectTo = nat_seed\n"
++                if args.negative_ten:
++                    config += "UDPDiscoveryKeepaliveInterval = 10\n"
++                (directory / "tinc.conf").write_text(config)
++                (directory / "tinc-up").unlink(missing_ok=True)
++                command(tinc, "-c", str(directory), "set", "Port", str(PORT))
++                command(tinc, "-c", str(directory), "set", "Address", underlay[index])
++                command(tinc, "-c", str(directory), "set", "Subnet", OVERLAY[index] + "/32")
++                hosts.append((directory / "hosts" / NAMES[index]).read_bytes())
++            for directory in directories:
++                for name, host in zip(NAMES, hosts):
++                    (directory / "hosts" / name).write_bytes(host)
++            for index, directory in enumerate(directories):
++                log = (directory / "daemon.log").open("w")
++                logs.append(log)
++                daemon = subprocess.Popen([
++                    "ip", "netns", "exec", namespaces[index], tincd, "-c", str(directory),
++                    "-D", "-d3", "--pidfile=" + str(directory / "pid"),
++                ], pass_fds=(descriptors[2 * index + 1].fileno(),), stdout=log, stderr=log)
++                processes.append(daemon)
++                daemons.append(daemon)
++                deadline = time.monotonic() + 10
++                while "Ready" not in (directory / "daemon.log").read_text():
++                    wait_live(daemons)
++                    if time.monotonic() >= deadline:
++                        raise RuntimeError("tinc did not become ready")
++                    time.sleep(0.01)
++            for index, peer in ((1, 2), (2, 1)):
++                path = root / (NAMES[index] + "-outbound.jsonl")
++                error_path = root / (NAMES[index] + "-capture.stderr")
++                log = path.open("w")
++                error_log = error_path.open("w")
++                logs.extend((log, error_log))
++                capture = subprocess.Popen([
++                    "ip", "netns", "exec", namespaces[index], "python3", "-u", "-c", CAPTURE_CODE,
++                    interfaces[index][0], underlay[index], underlay[peer], str(PORT),
++                ], stdout=log, stderr=error_log)
++                processes.append(capture)
++                capture_paths.append(path)
++                capture_error_paths.append(error_path)
++                deadline = time.monotonic() + 3
++                while not any(event.get("event") == "ready" for event in read_capture(path)):
++                    wait_live(processes)
++                    if time.monotonic() >= deadline:
++                        raise RuntimeError("UDP header capture did not become ready")
++                    time.sleep(0.01)
++
++            deadline, states = time.monotonic() + 25, []
++            warm_markers = (b"warm-a" + os.urandom(8), b"warm-b" + os.urandom(8))
++            while time.monotonic() < deadline:
++                wait_live(processes)
++                for index, peer, marker in ((1, 2, warm_markers[0]), (2, 1, warm_markers[1])):
++                    send_packet(parents[index], packet(OVERLAY[index], OVERLAY[peer], marker.ljust(1372, b"w")), deadline)
++                time.sleep(0.02)
++                received = [drain(sock) for sock in parents]
++                states = [node_state(tinc, directories[index], NAMES[peer]) for index, peer in ((1, 2), (2, 1))]
++                if all(state["udp_confirmed"] and state["minmtu"] >= 1414 for state in states) and all(received[index] for index in (1, 2)):
++                    break
++            else:
++                raise RuntimeError("authenticated full-size direct UDP did not warm up: " + repr(states))
++            # Allow only already injected warmup frames to drain before the
++            # idle window. Packet FDs generate no ARP, ICMP or other app traffic.
++            settle = time.monotonic() + 0.3
++            while time.monotonic() < settle:
++                for sock in parents:
++                    drain(sock)
++                time.sleep(0.01)
++            before = [node_state(tinc, directories[index], NAMES[peer]) for index, peer in ((1, 2), (2, 1))]
++            connections = [command(tinc, "-c", str(directory), "dump", "connections").stdout for directory in directories]
++            if any(re.search(r"^" + NAMES[peer] + r" ", connections[index], re.M) for index, peer in ((1, 2), (2, 1))):
++                raise RuntimeError("unexpected direct TCP edge between leaves")
++            result["connections_before_idle"] = dict(zip(NAMES, connections))
++            result["peer_state_before_idle"] = before
++            idle_start = time.monotonic()
++            while True:
++                wait_live(processes)
++                if any(drain(sock) for sock in parents):
++                    raise RuntimeError("unexpected application frame during idle")
++                idle_end = time.monotonic()
++                captures = [read_capture(path) for path in capture_paths]
++                windows = [mapping_windows(events, idle_start, idle_end) for events in captures]
++                if idle_end - idle_start >= IDLE_SECONDS:
++                    if not expect_expiry or windows[0]["last_outbound_age_seconds"] > EXPIRY_SECONDS + 0.35:
++                        break
++                    if idle_end - idle_start > IDLE_SECONDS + 11:
++                        raise RuntimeError("negative control did not produce a stale outbound mapping")
++                time.sleep(0.02)
++            result["idle_window"] = {"start_monotonic_seconds": idle_start, "end_monotonic_seconds": idle_end,
++                                     "seconds": idle_end - idle_start,
++                                     "scope": "no packet-FD injections or received application frames during this window; captures contain headers and monotonic receipt timestamps only"}
++            result["outbound_idle_measurements"] = dict(zip(NAMES[1:], windows))
++            after = [node_state(tinc, directories[index], NAMES[peer]) for index, peer in ((1, 2), (2, 1))]
++            result["peer_state_after_idle"] = after
++            if any(not state["udp_confirmed"] for state in after):
++                raise RuntimeError("direct UDP state degraded during the idle window")
++            if any(before[index][key] != after[index][key] for index in range(2) for key in ("rx", "tx")):
++                raise RuntimeError("application packet counters changed during idle")
++            if expect_expiry:
++                if not windows[0]["expired_windows_monotonic_seconds"]:
++                    raise RuntimeError("negative control did not expire the simulated mapping")
++            elif any(window["maximum_outbound_gap_seconds"] > CADENCE_LIMIT_SECONDS
++                     or window["expired_windows_monotonic_seconds"] for window in windows):
++                raise RuntimeError("idle service cadence did not preserve the eight-second mapping")
++
++            firewall_before = firewall_counters(a)
++            marker = os.urandom(16)
++            frame = packet(OVERLAY[2], OVERLAY[1], b"inbound-only-after-idle:" + marker)
++            # Pausing the only metadata relay makes TCP or relayed data unable
++            # to hide a failed direct UDP delivery. Only B injects this marker.
++            try:
++                daemons[0].send_signal(signal.SIGSTOP)
++                began = time.monotonic()
++                send_packet(parents[2], frame, began + 1)
++                deadline = began + (0.35 if expect_expiry else 2)
++                delivered = False
++                while time.monotonic() < deadline:
++                    if any(received.endswith(marker) for received in drain(parents[1])):
++                        delivered = True
++                        break
++                    time.sleep(0.005)
++                firewall_after = firewall_counters(a)
++            finally:
++                daemons[0].send_signal(signal.SIGCONT)
++            dropped = firewall_after["drop_packets"] - firewall_before["drop_packets"]
++            accepted = firewall_after["accept_packets"] - firewall_before["accept_packets"]
++            result["inbound_marker_proof"] = {"sender": NAMES[2], "receiver": NAMES[1],
++                                               "seed_paused_during_probe": True, "delivered": delivered,
++                                               "elapsed_seconds": time.monotonic() - began,
++                                               "drop_packet_delta": dropped, "accept_packet_delta": accepted,
++                                               "firewall_before": firewall_before, "firewall_after": firewall_after}
++            if expect_expiry:
++                if delivered or dropped < 1:
++                    raise RuntimeError("negative control failed to drop the inbound marker while mapping expired")
++            elif not delivered or accepted < 1 or dropped:
++                raise RuntimeError("authenticated inbound UDP did not survive the idle NAT window")
++            result["status"] = "passed"
++        except BaseException as error:
++            result["status"], result["error"] = "failed", str(error)
++            raise
++        finally:
++            for process in reversed(processes):
++                stop_daemon(process)
++            for descriptor in descriptors:
++                descriptor.close()
++            for log in logs:
++                log.close()
++            captures = {}
++            for path in capture_paths:
++                try:
++                    captures[path.name] = read_capture(path)
++                except (OSError, ValueError) as error:
++                    captures[path.name] = {"read_error": str(error)}
++            result["captures"] = captures
++            result["capture_stderr"] = {path.name: path.read_text() for path in capture_error_paths if path.exists()}
++            result["daemon_logs"] = {name: (directory / "daemon.log").read_text()
++                                     for name, directory in zip(NAMES, directories) if (directory / "daemon.log").exists()}
++            for namespace in reversed(created_namespaces):
++                cleanup_command("ip", "netns", "del", namespace)
++            for interface in created_links:
++                cleanup_command("ip", "link", "del", interface)
++            remaining = command("ip", "netns", "list", check=False).stdout
++            leaked = [namespace for namespace in created_namespaces if namespace in remaining.split()]
++            result["cleanup"] = {"remaining_created_namespaces": leaked}
++            if leaked:
++                result["status"], result["error"] = "failed", "test namespace cleanup incomplete"
++            print(json.dumps(result, sort_keys=True))
++            if leaked:
++                raise RuntimeError("test namespace cleanup incomplete")
++
++
++def parse_args(argv=None):
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument("--tinc", required=True)
++    parser.add_argument("--tincd", required=True)
++    parser.add_argument("--expect-expiry", action="store_true", help="old-binary negative control: require a stale mapping and blocked inbound marker")
++    parser.add_argument("--negative-ten", action="store_true", help="set UDPDiscoveryKeepaliveInterval=10 on all nodes and require mapping expiry")
++    return parser.parse_args(argv)
++
++
++def handle_termination(signum, _frame):
++    raise SystemExit(128 + signum)
++
++
++if __name__ == "__main__":
++    signal.signal(signal.SIGTERM, handle_termination)
++    run(parse_args())
+diff --git a/test/unit/test_udp_keepalive.c b/test/unit/test_udp_keepalive.c
+new file mode 100644
+index 00000000..66f85f1b
+--- /dev/null
++++ b/test/unit/test_udp_keepalive.c
+@@ -0,0 +1,334 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later */
++#include "unittest.h"
++#include "../../src/conf.h"
++#include "../../src/edge.h"
++#include "../../src/net.h"
++#include "../../src/node.h"
++#include "../../src/random.h"
++
++int __wrap_gettimeofday(struct timeval *tv, void *unused_timezone);
++bool __wrap_sptps_send_record(sptps_t *session, uint8_t type, const void *data, uint16_t length);
++void __wrap_randomize(void *bytes, size_t length);
++
++static node_t *peer, *other, *saved_myself;
++static struct timeval clock_value, saved_now, sent_at[16];
++static unsigned sent, peer_sent, other_sent;
++static int saved_interval, saved_pinginterval, saved_pingtimeout;
++static bool saved_discovery;
++static char *saved_extension, *saved_interpreter;
++
++int __wrap_gettimeofday(struct timeval *tv, void *unused_timezone) {
++	(void)unused_timezone;
++	*tv = clock_value;
++	return 0;
++}
++
++void __wrap_randomize(void *bytes, size_t length) {
++	memset(bytes, 0x42, length);
++}
++
++bool __wrap_sptps_send_record(sptps_t *session, uint8_t type, const void *data, uint16_t length) {
++	assert_int_equal(type, PKT_PROBE);
++	assert_int_equal(length, 18);
++	const uint8_t header[14] = {0};
++	assert_memory_equal(data, header, sizeof(header));
++	assert_true(sent < sizeof(sent_at) / sizeof(*sent_at));
++	sent_at[sent++] = now;
++
++	if(peer && session == &peer->sptps) {
++		peer_sent++;
++	} else {
++		assert_non_null(other);
++		assert_ptr_equal(session, &other->sptps);
++		other_sent++;
++	}
++
++	return true;
++}
++
++static void configure_peer(node_t *n) {
++	n->status = (node_status_t) {0};
++	n->status.reachable = true;
++	n->status.udp_confirmed = true;
++	n->status.validkey = true;
++	n->status.sptps = true;
++	n->sptps.outstate = true;
++	n->options = 7U << 24;
++	n->via = n->nexthop = n;
++	n->address.in.sin_family = AF_INET;
++	n->address.in.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
++	n->address.in.sin_port = htons(16550);
++	n->udp_ping_sent = n->udp_reply_sent = clock_value;
++}
++
++static void dispatch_at(time_t seconds, suseconds_t microseconds) {
++	clock_value = (struct timeval) {seconds, microseconds};
++	struct timeval diff;
++	(void)timeout_execute(&diff);
++}
++
++static void expect_deadline(time_t seconds, suseconds_t microseconds) {
++	assert_non_null(timeout_tree.head);
++	timeout_t *timer = timeout_tree.head->data;
++	assert_int_equal(timer->tv.tv_sec, seconds);
++	assert_int_equal(timer->tv.tv_usec, microseconds);
++}
++
++static int setup(void **state) {
++	(void)state;
++	assert_null(node_tree.head);
++	assert_null(timeout_tree.head);
++	assert_null(config_tree.head);
++	saved_myself = myself;
++	saved_now = now;
++	saved_interval = udp_discovery_keepalive_interval;
++	saved_discovery = udp_discovery;
++	saved_pinginterval = pinginterval;
++	saved_pingtimeout = pingtimeout;
++	saved_extension = scriptextension;
++	saved_interpreter = scriptinterpreter;
++	scriptextension = scriptinterpreter = NULL;
++	udp_discovery_keepalive_interval = 6;
++	udp_discovery = true;
++	pinginterval = 3600;
++	pingtimeout = 1800;
++	clock_value = now = (struct timeval) {100, 250000};
++	sent = peer_sent = other_sent = 0;
++	other = NULL;
++	myself = new_node("self");
++	node_add(myself);
++	peer = new_node("idle_peer");
++	configure_peer(peer);
++	node_add(peer);
++	return 0;
++}
++
++static int teardown(void **state) {
++	(void)state;
++	udp_keepalive_stop();
++	exit_nodes();
++	splay_empty_tree(&config_tree);
++	assert_null(timeout_tree.head);
++	myself = saved_myself;
++	now = saved_now;
++	udp_discovery_keepalive_interval = saved_interval;
++	udp_discovery = saved_discovery;
++	pinginterval = saved_pinginterval;
++	pingtimeout = saved_pingtimeout;
++	free(scriptextension);
++	free(scriptinterpreter);
++	scriptextension = saved_extension;
++	scriptinterpreter = saved_interpreter;
++	return 0;
++}
++
++static void test_idle_peer_without_metadata_is_probed_every_six_seconds(void **state) {
++	(void)state;
++	assert_null(peer->connection);
++	udp_keepalive_start();
++	dispatch_at(100, 250001);
++	expect_deadline(106, 250000);
++	dispatch_at(106, 249999);
++	assert_int_equal(sent, 0);
++	dispatch_at(106, 250001);
++	assert_int_equal(peer_sent, 1);
++	expect_deadline(112, 250001);
++	dispatch_at(112, 250002);
++	dispatch_at(118, 250003);
++	assert_int_equal(peer_sent, 3);
++	assert_int_equal(sent_at[1].tv_sec - sent_at[0].tv_sec, 6);
++	assert_int_equal(sent_at[2].tv_sec - sent_at[1].tv_sec, 6);
++	assert_int_equal(peer->in_packets, 0);
++	assert_int_equal(peer->out_packets, 0);
++}
++
++static void test_ineligible_peers_are_not_started_or_maintained(void **state) {
++	(void)state;
++
++	for(unsigned variant = 0; variant < 12; variant++) {
++		udp_keepalive_stop();
++		clock_value = now = (struct timeval) {100, 250000};
++		configure_peer(peer);
++		myself->options = 0;
++		udp_discovery = true;
++		peer->udp_ping_sent.tv_sec -= 10;
++
++		switch(variant) {
++		case 0: udp_discovery = false; break;
++		case 1: peer->status.reachable = false; break;
++		case 2: peer->status.udp_confirmed = false; break;
++		case 3: peer->status.validkey = false; break;
++		case 4: peer->sptps.outstate = false; break;
++		case 5: myself->options |= OPTION_TCPONLY; break;
++		case 6: peer->options |= OPTION_TCPONLY; break;
++		case 7: myself->options |= OPTION_INDIRECT; break;
++		case 8: peer->options |= OPTION_INDIRECT; break;
++		case 9: peer->via = peer->nexthop = myself; break;
++		case 10: peer->via = NULL; break;
++		case 11: peer->address.sa.sa_family = AF_UNSPEC; break;
++		}
++
++		udp_keepalive_start();
++		dispatch_at(100, 250001);
++		assert_int_equal(sent, 0);
++		assert_null(timeout_tree.head);
++	}
++
++	/* Even a fully eligible-looking local node is never its own peer. */
++	configure_peer(myself);
++	peer->status.reachable = false;
++	myself->udp_ping_sent.tv_sec -= 10;
++	udp_keepalive_refresh();
++	dispatch_at(100, 250002);
++	assert_int_equal(sent, 0);
++	assert_null(timeout_tree.head);
++}
++
++static void test_indirect_data_still_allows_existing_direct_metadata_neighbor(void **state) {
++	(void)state;
++	connection_t connection = {0};
++	edge_t edge = {0};
++	connection.edge = &edge;
++	peer->connection = &connection;
++	peer->options |= OPTION_INDIRECT;
++	myself->options |= OPTION_INDIRECT;
++	peer->udp_ping_sent.tv_sec -= 6;
++	udp_keepalive_start();
++	dispatch_at(100, 250001);
++	assert_int_equal(peer_sent, 1);
++	peer->connection = NULL;
++}
++
++static void test_earliest_peer_deadline_is_not_delayed_by_a_periodic_tick(void **state) {
++	(void)state;
++	other = new_node("other_idle_peer");
++	configure_peer(other);
++	node_add(other);
++	peer->udp_ping_sent.tv_sec -= 2;
++	udp_keepalive_start();
++	dispatch_at(100, 250001);
++	expect_deadline(104, 250000);
++	dispatch_at(104, 250001);
++	assert_int_equal(peer_sent, 1);
++	assert_int_equal(other_sent, 0);
++	expect_deadline(106, 250000);
++	dispatch_at(106, 250001);
++	assert_int_equal(peer_sent, 1);
++	assert_int_equal(other_sent, 1);
++	expect_deadline(110, 250001);
++}
++
++static void test_eight_second_override_and_reload_to_six(void **state) {
++	(void)state;
++	udp_discovery_keepalive_interval = 8;
++	udp_keepalive_start();
++	dispatch_at(100, 250001);
++	expect_deadline(108, 250000);
++	dispatch_at(107, 999999);
++	assert_int_equal(sent, 0);
++	dispatch_at(108, 250001);
++	assert_int_equal(peer_sent, 1);
++	assert_int_equal(sent_at[0].tv_sec, 108);
++	expect_deadline(116, 250001);
++	udp_discovery_keepalive_interval = 6;
++	udp_keepalive_refresh();
++	dispatch_at(110, 250001);
++	expect_deadline(114, 250001);
++	dispatch_at(114, 250002);
++	assert_int_equal(peer_sent, 2);
++}
++
++static void test_topology_and_discovery_refresh_and_stop(void **state) {
++	(void)state;
++	peer->via = peer->nexthop = myself;
++	udp_keepalive_start();
++	dispatch_at(100, 250001);
++	assert_null(timeout_tree.head);
++	peer->via = peer->nexthop = peer;
++	udp_keepalive_refresh();
++	dispatch_at(100, 250002);
++	expect_deadline(106, 250000);
++	dispatch_at(106, 250001);
++	assert_int_equal(peer_sent, 1);
++	udp_discovery = false;
++	dispatch_at(112, 250002);
++	assert_int_equal(peer_sent, 1);
++	assert_null(timeout_tree.head);
++	udp_discovery = true;
++	udp_keepalive_refresh();
++	dispatch_at(112, 250003);
++	assert_int_equal(peer_sent, 2);
++	udp_keepalive_stop();
++	assert_null(timeout_tree.head);
++}
++
++static void test_peer_removal_does_not_leave_a_dangling_timer(void **state) {
++	(void)state;
++	udp_keepalive_start();
++	dispatch_at(100, 250001);
++	node_del(peer);
++	peer = NULL;
++	dispatch_at(106, 250001);
++	assert_int_equal(sent, 0);
++	assert_null(timeout_tree.head);
++}
++
++static void test_restored_key_state_rearms_an_already_confirmed_peer(void **state) {
++	(void)state;
++	udp_keepalive_start();
++	dispatch_at(100, 250001);
++	peer->sptps.outstate = false;
++	peer->status.validkey = false;
++	dispatch_at(106, 250001);
++	assert_null(timeout_tree.head);
++	assert_true(peer->status.udp_confirmed);
++	peer->sptps.outstate = true;
++	peer->status.validkey = true;
++	assert_true(receive_sptps_record(peer, SPTPS_HANDSHAKE, NULL, 0));
++	dispatch_at(106, 250002);
++	assert_int_equal(peer_sent, 1);
++
++	peer->sptps.outstate = false;
++	dispatch_at(112, 250003);
++	assert_null(timeout_tree.head);
++	peer->sptps.outstate = true;
++	peer->status.udppacket = true;
++	const uint8_t reply[18] = {2, 0, 18};
++	assert_true(receive_sptps_record(peer, PKT_PROBE, reply, sizeof(reply)));
++	peer->maxrecentlen = 0;
++	dispatch_at(112, 250004);
++	assert_int_equal(peer_sent, 2);
++	assert_true(peer->status.udp_confirmed);
++}
++
++static void test_keepalive_interval_must_be_positive(void **state) {
++	(void)state;
++	const char *values[] = {"0", "-1", "not_an_integer"};
++	udp_discovery_keepalive_interval = 8;
++
++	for(unsigned i = 0; i < sizeof(values) / sizeof(*values); i++) {
++		char line[128];
++		snprintf(line, sizeof(line), "UDPDiscoveryKeepaliveInterval = %s", values[i]);
++		config_t *config = parse_config_line(line, "unit", 1);
++		assert_non_null(config);
++		config_add(&config_tree, config);
++		assert_false(setup_myself_reloadable());
++		assert_int_equal(udp_discovery_keepalive_interval, 8);
++		splay_empty_tree(&config_tree);
++	}
++}
++
++int main(void) {
++	const struct CMUnitTest tests[] = {
++		cmocka_unit_test_setup_teardown(test_idle_peer_without_metadata_is_probed_every_six_seconds, setup, teardown),
++		cmocka_unit_test_setup_teardown(test_ineligible_peers_are_not_started_or_maintained, setup, teardown),
++		cmocka_unit_test_setup_teardown(test_indirect_data_still_allows_existing_direct_metadata_neighbor, setup, teardown),
++		cmocka_unit_test_setup_teardown(test_earliest_peer_deadline_is_not_delayed_by_a_periodic_tick, setup, teardown),
++		cmocka_unit_test_setup_teardown(test_eight_second_override_and_reload_to_six, setup, teardown),
++		cmocka_unit_test_setup_teardown(test_topology_and_discovery_refresh_and_stop, setup, teardown),
++		cmocka_unit_test_setup_teardown(test_peer_removal_does_not_leave_a_dangling_timer, setup, teardown),
++		cmocka_unit_test_setup_teardown(test_restored_key_state_rearms_an_already_confirmed_peer, setup, teardown),
++		cmocka_unit_test_setup_teardown(test_keepalive_interval_must_be_positive, setup, teardown),
++	};
++	return cmocka_run_group_tests(tests, NULL, NULL);
++}

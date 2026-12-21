@@ -1,0 +1,220 @@
+{
+  "asan_ubsan": {
+    "ASAN_OPTIONS": "detect_leaks=1:abort_on_error=1",
+    "EXPECTEDFAIL": 2,
+    "FAIL": 0,
+    "OK": 41,
+    "SKIP": 0,
+    "TIMEOUT": 0,
+    "UBSAN_OPTIONS": "halt_on_error=1:print_stacktrace=1"
+  },
+  "baseline_tincd_sha256": "1a16ad31f050f887b61f8ba38fe902e2429ab5e7e1f06ca8aa8953d03441ebae",
+  "controls": {
+    "nat-baseline-expiry-fixed": {
+      "cleanup": {
+        "remaining_created_namespaces": []
+      },
+      "expected_mapping_expiry": true,
+      "idle_window": {
+        "end_monotonic_seconds": 3007.431399346,
+        "scope": "no packet-FD injections or received application frames during this window; captures contain headers and monotonic receipt timestamps only",
+        "seconds": 19.011705257999893,
+        "start_monotonic_seconds": 2988.419694088
+      },
+      "inbound_marker_proof": {
+        "accept_packet_delta": 0,
+        "delivered": false,
+        "drop_packet_delta": 3,
+        "elapsed_seconds": 0.3597216660000413,
+        "receiver": "nat_a",
+        "seed_paused_during_probe": true,
+        "sender": "nat_b"
+      },
+      "keepalive_interval_override_seconds": null,
+      "outbound_idle_measurements": {
+        "nat_a": {
+          "expired_windows_monotonic_seconds": [
+            [
+              2996.08304638,
+              3007.431399346
+            ]
+          ],
+          "last_outbound_age_seconds": 19.34835296600022,
+          "maximum_outbound_gap_seconds": 19.34835296600022,
+          "outbound_packets_during_idle": 0,
+          "outbound_times_monotonic_seconds": [
+            2988.08304638
+          ]
+        },
+        "nat_b": {
+          "expired_windows_monotonic_seconds": [
+            [
+              2996.083051255,
+              3007.431399346
+            ]
+          ],
+          "last_outbound_age_seconds": 19.348348090999934,
+          "maximum_outbound_gap_seconds": 19.348348090999934,
+          "outbound_packets_during_idle": 0,
+          "outbound_times_monotonic_seconds": [
+            2988.083051255
+          ]
+        }
+      },
+      "status": "passed"
+    },
+    "nat-final-default6": {
+      "cleanup": {
+        "remaining_created_namespaces": []
+      },
+      "expected_mapping_expiry": false,
+      "idle_window": {
+        "end_monotonic_seconds": 3111.930134351,
+        "scope": "no packet-FD injections or received application frames during this window; captures contain headers and monotonic receipt timestamps only",
+        "seconds": 19.003750092000246,
+        "start_monotonic_seconds": 3092.926384259
+      },
+      "inbound_marker_proof": {
+        "accept_packet_delta": 1,
+        "delivered": true,
+        "drop_packet_delta": 0,
+        "elapsed_seconds": 0.009263540999654651,
+        "receiver": "nat_a",
+        "seed_paused_during_probe": true,
+        "sender": "nat_b"
+      },
+      "keepalive_interval_override_seconds": null,
+      "outbound_idle_measurements": {
+        "nat_a": {
+          "expired_windows_monotonic_seconds": [],
+          "last_outbound_age_seconds": 1.3489475840001433,
+          "maximum_outbound_gap_seconds": 6.010773044999951,
+          "outbound_packets_during_idle": 9,
+          "outbound_times_monotonic_seconds": [
+            3092.587793092,
+            3098.565461803,
+            3098.565857011,
+            3098.565952178,
+            3104.576725223,
+            3104.576896264,
+            3104.576956139,
+            3110.580682434,
+            3110.581156684,
+            3110.581186767
+          ]
+        },
+        "nat_b": {
+          "expired_windows_monotonic_seconds": [],
+          "last_outbound_age_seconds": 1.348939834000248,
+          "maximum_outbound_gap_seconds": 6.010596836000332,
+          "outbound_packets_during_idle": 9,
+          "outbound_times_monotonic_seconds": [
+            3092.587807425,
+            3098.565679011,
+            3098.56593147,
+            3098.565983053,
+            3104.576579889,
+            3104.576857723,
+            3104.576917723,
+            3110.580870392,
+            3110.581150184,
+            3110.581194517
+          ]
+        }
+      },
+      "status": "passed"
+    },
+    "nat-final-negative10": {
+      "cleanup": {
+        "remaining_created_namespaces": []
+      },
+      "expected_mapping_expiry": true,
+      "idle_window": {
+        "end_monotonic_seconds": 3157.138147663,
+        "scope": "no packet-FD injections or received application frames during this window; captures contain headers and monotonic receipt timestamps only",
+        "seconds": 19.018292758999905,
+        "start_monotonic_seconds": 3138.119854904
+      },
+      "inbound_marker_proof": {
+        "accept_packet_delta": 0,
+        "delivered": false,
+        "drop_packet_delta": 3,
+        "elapsed_seconds": 0.3554937079998126,
+        "receiver": "nat_a",
+        "seed_paused_during_probe": true,
+        "sender": "nat_b"
+      },
+      "keepalive_interval_override_seconds": 10,
+      "outbound_idle_measurements": {
+        "nat_a": {
+          "expired_windows_monotonic_seconds": [
+            [
+              3145.783565363,
+              3147.763356034
+            ],
+            [
+              3155.763560576,
+              3157.138147663
+            ]
+          ],
+          "last_outbound_age_seconds": 9.374587086999782,
+          "maximum_outbound_gap_seconds": 9.979790671000046,
+          "outbound_packets_during_idle": 2,
+          "outbound_times_monotonic_seconds": [
+            3137.783565363,
+            3147.763356034,
+            3147.763560576
+          ]
+        },
+        "nat_b": {
+          "expired_windows_monotonic_seconds": [
+            [
+              3145.783702446,
+              3147.737403242
+            ],
+            [
+              3155.763547034,
+              3157.138147663
+            ]
+          ],
+          "last_outbound_age_seconds": 9.374600628999815,
+          "maximum_outbound_gap_seconds": 9.953700795999794,
+          "outbound_packets_during_idle": 3,
+          "outbound_times_monotonic_seconds": [
+            3137.783702446,
+            3147.737403242,
+            3147.737714992,
+            3147.763547034
+          ]
+        }
+      },
+      "status": "passed"
+    }
+  },
+  "functional_controls": {
+    "mesh-nat-final.json": "real TAP3node15groups passed with IPforwarding disabled on all3nodes",
+    "nat-baseline-expiry-fixed.json": "old baseline mapping expiry positive-negative control passed: inbound marker not delivered",
+    "nat-baseline-expiry.json": "initial harness capture failed: ETH_P_IP omitted outgoing AF_PACKET frames; not a VPN result",
+    "nat-final-default6.json": "default6kept both outbound-refreshed8s mapping models during19s without FD injections; observed maxoutboundgap~6.011s; inbound marker delivered with seed paused",
+    "nat-final-negative10.json": "explicit10allowed expiry on both peers; inbound marker dropped"
+  },
+  "model_scope": "Private Linux namespaces with iptables recent outbound-only per-peer idle-state expiry; this is an idle filtering model, not a physical NAT appliance or proof of all NAT types. No host routes/firewalls changed.",
+  "raw_archive": {
+    "bytes": 271220,
+    "file": "arm64-nat-keepalive-validation.json.gz",
+    "sha256": "7f5ce02a173f4c8666138ab0845c43b3971157c65db0fe95a44b6ed2b3ef1605"
+  },
+  "release": {
+    "EXPECTEDFAIL": 2,
+    "FAIL": 0,
+    "OK": 69,
+    "SKIP": 4,
+    "TIMEOUT": 0
+  },
+  "release_skip_scope": "Compression features disabled; raw socket/TAP/ns_ping integration fixtures require privileges absent from ordinary guest user. Explicit root mesh uses actual TAP separately.",
+  "restoration": "UTF-8 text is byte-exact under each file SHA; no binaries, VM images or private keys included.",
+  "scope": "NAT-only final candidate with original queue implementation; functional validation, no throughput claims.",
+  "source_commit_before": "03bfd922c1749b27769a3e3a5680efde64d45af0",
+  "test_only_overlay": "test/meson.build registration and outgoing-capture ETH_P_ALL fix retained separately from frozen build source; no production binary changes",
+  "tincd_sha256": "1ee3eff145446bab88e8499079f7822a2c7cdf7506c6f166db0a3a6236e125d7"
+}

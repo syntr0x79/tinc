@@ -1,0 +1,29 @@
+#!/bin/sh
+set -eu
+
+: "${INTERFACE:?tinc must set INTERFACE}"
+
+# Keep each node's name, MAC and IP addresses unique in this Ethernet segment.
+case "${NAME:?tinc must set NAME}" in
+    mesh1)
+        mesh_mac=02:77:78:00:00:01
+        mesh_ipv4=10.78.0.1/24
+        mesh_ipv6=fd77:78::1/64
+        ;;
+    mesh2)
+        mesh_mac=02:77:78:00:00:02
+        mesh_ipv4=10.78.0.2/24
+        mesh_ipv6=fd77:78::2/64
+        ;;
+    mesh3)
+        mesh_mac=02:77:78:00:00:03
+        mesh_ipv4=10.78.0.3/24
+        mesh_ipv6=fd77:78::3/64
+        ;;
+    *) printf '%s\n' "Unknown mesh node: $NAME; configure tinc-up first" >&2; exit 1 ;;
+esac
+
+ip link set dev "$INTERFACE" address "$mesh_mac" mtu 1400
+ip address replace "$mesh_ipv4" dev "$INTERFACE"
+ip -6 address replace "$mesh_ipv6" dev "$INTERFACE"
+ip link set dev "$INTERFACE" up

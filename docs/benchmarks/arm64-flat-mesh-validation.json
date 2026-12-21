@@ -1,0 +1,128 @@
+{
+  "binary_sha256": {
+    "peer_tincd": "1ee3eff145446bab88e8499079f7822a2c7cdf7506c6f166db0a3a6236e125d7",
+    "tinc": "f3b0bdc01a2bad3f0d107e530eb55fee31726326500ff2658b005c9be99e9023",
+    "tincd": "1ee3eff145446bab88e8499079f7822a2c7cdf7506c6f166db0a3a6236e125d7"
+  },
+  "checks": {
+    "bridge_endpoint_ipv4_ipv6": {
+      "entries": 10
+    },
+    "bridge_endpoint_non_ip_unicast": {
+      "verified": true
+    },
+    "broadcast": {
+      "verified": true
+    },
+    "direct_leaf_udp_after_unblocking": {
+      "entries": 2
+    },
+    "forced_udp_relay": {
+      "verified": true
+    },
+    "learned_mac_tables": {
+      "verified": true
+    },
+    "mtu_1400": {
+      "entries": 4
+    },
+    "multicast": {
+      "verified": true
+    },
+    "neighbor_discovery": {
+      "entries": 3
+    },
+    "oversized_1450_rejected": {
+      "entries": 2
+    },
+    "pairwise_ipv4_ipv6": {
+      "entries": 12
+    },
+    "relay_firewall_counters": {
+      "entries": 3
+    },
+    "relay_pause_isolation": {
+      "verified": true
+    },
+    "seed_udp_peers": {
+      "entries": 4
+    },
+    "underlay_plaintext_blocked": {
+      "entries": 2
+    }
+  },
+  "cleanup": {
+    "remaining_created_namespaces": []
+  },
+  "environment": {
+    "kernel": "6.8.0-147-generic",
+    "machine": "aarch64",
+    "resources": {
+      "affinity_cpus": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "cgroup_effective_cpuset": "0-5",
+      "cpu_identity": {
+        "CPU architecture": "8",
+        "CPU implementer": "0x61",
+        "CPU part": "0x000"
+      },
+      "logical_cpus": 6
+    }
+  },
+  "ip_forwarding": {
+    "mesh1": [
+      "0",
+      "0"
+    ],
+    "mesh2": [
+      "0",
+      "0"
+    ],
+    "mesh3": [
+      "0",
+      "0"
+    ]
+  },
+  "limitations": [
+    "Functional verification only, not a throughput benchmark.",
+    "No physical WAN or native x86_64 measurement.",
+    "Three tinc nodes; no MAC mobility or large-scale mesh validation."
+  ],
+  "profiles": {
+    "mesh1/tinc.conf": {
+      "contents": "Name = mesh1\nInterface = tincmesh0\nDeviceType = tap\nMode = switch\nPort = 655\nAutoConnect = no\nLocalDiscovery = no\nBroadcast = mst\nStrictSubnets = no\nCompression = 0\nUDPDiscoveryKeepaliveInterval = 6\n",
+      "sha256": "41f6ff7f9f876a830824be8fa54eab33e450b4c907f0e59692551825f1a40288"
+    },
+    "mesh2/tinc.conf": {
+      "contents": "Name = mesh2\nInterface = tincmesh0\nDeviceType = tap\nMode = switch\nPort = 655\nConnectTo = mesh1\nAutoConnect = no\nLocalDiscovery = no\nBroadcast = mst\nStrictSubnets = no\nCompression = 0\nUDPDiscoveryKeepaliveInterval = 6\n",
+      "sha256": "f9bf674008278e31b9164c309b489a94ee3ec2ed409268e3c1d8d2aaeabca809"
+    },
+    "mesh3/tinc.conf": {
+      "contents": "Name = mesh3\nInterface = tincmesh0\nDeviceType = tap\nMode = switch\nPort = 655\nConnectTo = mesh1\nAutoConnect = no\nLocalDiscovery = no\nBroadcast = mst\nStrictSubnets = no\nCompression = 0\nUDPDiscoveryKeepaliveInterval = 6\n",
+      "sha256": "abc5d7917c06127f655e045b8321222dfad00448d9e5917096ace2ff04934412"
+    },
+    "tinc-down": {
+      "contents": "#!/bin/sh\nset -eu\n\n: \"${INTERFACE:?tinc must set INTERFACE}\"\nip link set dev \"$INTERFACE\" down\n",
+      "sha256": "7bd68871b6406693c09be23b741f4058c95fada0761bd05610a63b77b39071fd"
+    },
+    "tinc-up": {
+      "contents": "#!/bin/sh\nset -eu\n\n: \"${INTERFACE:?tinc must set INTERFACE}\"\n\n# Keep each node's name, MAC and IP addresses unique in this Ethernet segment.\ncase \"${NAME:?tinc must set NAME}\" in\n    mesh1)\n        mesh_mac=02:77:78:00:00:01\n        mesh_ipv4=10.78.0.1/24\n        mesh_ipv6=fd77:78::1/64\n        ;;\n    mesh2)\n        mesh_mac=02:77:78:00:00:02\n        mesh_ipv4=10.78.0.2/24\n        mesh_ipv6=fd77:78::2/64\n        ;;\n    mesh3)\n        mesh_mac=02:77:78:00:00:03\n        mesh_ipv4=10.78.0.3/24\n        mesh_ipv6=fd77:78::3/64\n        ;;\n    *) printf '%s\\n' \"Unknown mesh node: $NAME; configure tinc-up first\" >&2; exit 1 ;;\nesac\n\nip link set dev \"$INTERFACE\" address \"$mesh_mac\" mtu 1400\nip address replace \"$mesh_ipv4\" dev \"$INTERFACE\"\nip -6 address replace \"$mesh_ipv6\" dev \"$INTERFACE\"\nip link set dev \"$INTERFACE\" up\n",
+      "sha256": "c70fc4a82b4e411deb107b36241c0040ea333eb68ae55d675b0e96b3f932b945"
+    }
+  },
+  "raw_archive": {
+    "bytes": 35796,
+    "file": "arm64-flat-mesh-validation.json.gz",
+    "sha256": "828ab0add249d539aac0293138a38d646ce6d47992c8b56d1f8c1087a60d453a"
+  },
+  "scope": "three isolated TAP/switch tinc nodes; lab-only underlay bridge and bridge-attached endpoint; no physical WAN or throughput claim",
+  "source_after_patch": "arm64-nat-final-source.patch",
+  "source_commit_before": "03bfd922c1749b27769a3e3a5680efde64d45af0",
+  "status": "passed"
+}

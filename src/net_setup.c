@@ -21,6 +21,9 @@
 */
 
 #include "system.h"
+#ifdef HAVE_LINUX
+#include "linux/udp_adaptive.h"
+#endif
 
 #include "cipher.h"
 #include "conf_net.h"
@@ -395,7 +398,15 @@ bool setup_myself_reloadable(void) {
 	}
 
 	get_config_bool(lookup_config(&config_tree, "UDPDiscovery"), &udp_discovery);
-	get_config_int(lookup_config(&config_tree, "UDPDiscoveryKeepaliveInterval"), &udp_discovery_keepalive_interval);
+	int keepalive_interval = 6;
+	config_t *keepalive_config = lookup_config(&config_tree, "UDPDiscoveryKeepaliveInterval");
+
+	if((keepalive_config && !get_config_int(keepalive_config, &keepalive_interval)) || keepalive_interval < 1) {
+		logger(DEBUG_ALWAYS, LOG_ERR, "UDPDiscoveryKeepaliveInterval must be positive");
+		return false;
+	}
+
+	udp_discovery_keepalive_interval = keepalive_interval;
 	get_config_int(lookup_config(&config_tree, "UDPDiscoveryInterval"), &udp_discovery_interval);
 	get_config_int(lookup_config(&config_tree, "UDPDiscoveryTimeout"), &udp_discovery_timeout);
 
@@ -575,6 +586,7 @@ bool setup_myself_reloadable(void) {
 	}
 
 	read_invitation_key();
+	udp_keepalive_refresh();
 
 	return true;
 }
@@ -731,6 +743,7 @@ static bool add_listen_address(char *address, bool bindto) {
 		io_add(&sock->udp, handle_incoming_vpn_data, sock, udp_fd, IO_READ);
 #ifdef HAVE_LINUX
 		sock->udp_gro = udp_gro_enable(udp_fd);
+		udp_adaptive_socket_init(sock);
 #endif
 
 		if(debug_level >= DEBUG_CONNECTIONS) {
@@ -894,6 +907,13 @@ static bool setup_myself(void) {
 			logger(DEBUG_ALWAYS, LOG_ERR, "MaxConnectionBurst cannot be negative!");
 			return false;
 		}
+	}
+
+	udp_adaptive_requested = false;
+	udp_adaptive_device_ready = false;
+	config_t *adaptive_config = lookup_config(&config_tree, "UDPAdaptiveBuffer");
+	if(adaptive_config && !get_config_bool(adaptive_config, &udp_adaptive_requested)) {
+		return false;
 	}
 
 	if(get_config_int(lookup_config(&config_tree, "UDPRcvBuf"), &udp_rcvbuf)) {
@@ -1157,6 +1177,7 @@ static bool setup_myself(void) {
 			io_add(&listen_socket[i].udp, (io_cb_t)handle_incoming_vpn_data, &listen_socket[i], udp_fd, IO_READ);
 #ifdef HAVE_LINUX
 			listen_socket[i].udp_gro = udp_gro_enable(udp_fd);
+			udp_adaptive_socket_init(&listen_socket[i]);
 #endif
 
 			if(debug_level >= DEBUG_CONNECTIONS) {
@@ -1320,6 +1341,9 @@ void close_network_connections(void) {
 	}
 
 	for(int i = 0; i < listen_sockets; i++) {
+#ifdef HAVE_LINUX
+		udp_adaptive_socket_close(&listen_socket[i]);
+#endif
 		io_del(&listen_socket[i].tcp);
 		io_del(&listen_socket[i].udp);
 		closesocket(listen_socket[i].tcp.fd);

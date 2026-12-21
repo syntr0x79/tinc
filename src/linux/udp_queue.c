@@ -1,5 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "../system.h"
+#ifdef HAVE_LINUX
+#include "udp_adaptive.h"
+#endif
 #include "udp_queue.h"
 #include "../logger.h"
 #include <stddef.h>
@@ -468,5 +471,8 @@ void udp_queue_log_stats(void) {
 	       stats.gro_recv_calls, stats.gro_packets, stats.gro_aggregates, stats.gro_plain_packets, stats.gro_invalid,
 	       stats.gso_calls, stats.gso_packets, stats.gso_fallbacks, stats.would_block,
 	       stats.interrupted, stats.hard_errors, stats.mtu_errors);
+#ifdef HAVE_LINUX
+	udp_adaptive_log_stats();
+#endif
 }
 #endif

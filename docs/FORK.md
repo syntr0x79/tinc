@@ -34,6 +34,10 @@ No vpnshop backend, account data, service secrets, Go application or UI is
 required. A standalone Linux client and server both use `tincd`; `tinc` is the
 configuration and control utility. Roles are configuration, not different protocols.
 
+The [flat Linux Ethernet mesh profiles](LINUX_MESH.md) use the existing
+TAP/switch mode with dynamic MAC learning, ARP and IPv6 neighbor discovery.
+Three-node tests include relayed/direct UDP and a bridge-attached endpoint.
+
 ## Performance changes
 
 The latest matched real-TUN/iperf3 latency and retransmission results are in
@@ -43,6 +47,11 @@ The latest matched real-TUN/iperf3 latency and retransmission results are in
 * Linux TUN/TAP and eligible FD devices drain at most 32 packets per readiness
   event, reducing event-loop overhead while preserving fairness and nonblocking
   semantics. Other backends keep single reads.
+* Established direct UDP paths use a separate six-second keepalive scheduler,
+  including peers without direct TCP metadata connections. This preserves idle
+  mappings in the [short-timeout NAT regression](UDP_KEEPALIVE.md).
+  The further [UDP receive fairness prototypes](QUEUE_FAIRNESS.md) were
+  rejected after ARM64 regressions and are not enabled in production.
 * Poly1305 uses 64-bit limbs and 128-bit intermediates where supported. Disable
   with `-Dpoly1305_64=false` to select the original implementation.
 * Little-endian AArch64 ChaCha rotations use mandatory NEON operations; all
@@ -57,6 +66,12 @@ The latest matched real-TUN/iperf3 latency and retransmission results are in
 * The fresh NAPI TUN profile attempts fq socket pacing with a bounded per-flow
   queue. It preserves explicit qdiscs and falls back safely when the scheduler
   is unavailable, without configuring a maximum bandwidth.
+* Fresh Linux NAPI TUNs use a reader queue of at least 4096 packets, preserving
+  a larger system default. The experimental `UDPAdaptiveBuffer=yes` option
+  increases receive capacity for UDP and restores the previous limit for bulk
+  TCP. It is disabled by default and preserves explicit `UDPRcvBuf` settings.
+  [UDP_LOAD_LOSS.md](UDP_LOAD_LOSS.md) records the ARM64 before/after results,
+  the original failed comparison and its fixed precision extension, and limits.
 
 * Direct SPTPS peers start exchanging keys when they become reachable. Only the
   lexicographically smaller name initiates, to avoid simultaneous restarts.

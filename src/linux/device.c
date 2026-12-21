@@ -46,6 +46,7 @@ static char ifrname[IFNAMSIZ];
 static const char *device_info;
 
 static bool setup_device(void) {
+	udp_adaptive_device_ready = false;
 	if(!get_config_string(lookup_config(&config_tree, "Device"), &device)) {
 		device = xstrdup(DEFAULT_DEVICE);
 	}
@@ -121,6 +122,9 @@ static bool setup_device(void) {
 		return false;
 	}
 
+	udp_adaptive_device_ready = napi_enabled && udp_adaptive_requested &&
+	                            !lookup_config(&config_tree, "UDPRcvBuf");
+
 	logger(DEBUG_ALWAYS, LOG_INFO, "%s is a %s", device, device_info);
 
 	if(napi_requested && device_type == DEVICE_TYPE_TUN) {
@@ -142,6 +146,7 @@ static bool setup_device(void) {
 }
 
 static void close_device(void) {
+	udp_adaptive_device_ready = false;
 	close(device_fd);
 	device_fd = -1;
 

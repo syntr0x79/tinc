@@ -11,12 +11,17 @@ enum scenario_t {
 	SUCCESS, NONROOT, READONLY_FS, NO_SYSFS, OLD_KERNEL, EXISTING, EXISTING_RACE,
 	UNSUPPORTED_IOCTL, MISSING_NAPI, MISSING_DIRECTORY, BAD_INDEX, NO_INDEX,
 	INVALID_INDEX, DENIED_WRITE, SHORT_WRITE, WRONG_READBACK, REOPEN_FAIL,
-	ORDINARY_FAIL, PACING_FAIL,
+	ORDINARY_FAIL, PACING_FAIL, PERSISTENT, RING_ALREADY_FLOOR, RING_LARGER_DEFAULT,
+	RING_DENIED_READ, RING_READ_FAIL, RING_INVALID_READ, RING_DENIED_WRITE,
+	RING_WRITE_FAIL, RING_SHORT_WRITE, RING_WRONG_READBACK, RING_READBACK_FAIL,
+	RING_READBACK_INVALID,
 };
 static enum scenario_t scenario;
 static bool created, device_closed;
 static unsigned napi_requests, ordinary_requests, writes, opens, closes;
 static unsigned pacing_requests, pacing_logs;
+static unsigned attribute_accesses, ring_reads, ring_writes, ring_attribute_opens, ring_write_opens;
+static unsigned long ring_value, ring_value_at_close;
 
 uid_t __wrap_geteuid(void);
 int __wrap_fstatvfs(int fd, struct statvfs *filesystem);
@@ -39,6 +44,7 @@ bool __wrap_tun_pacing_setup(unsigned ifindex) {
 	assert_true(created);
 	assert_false(device_closed);
 	assert_int_equal(writes, 1);
+	assert_true(ring_value >= 4096);
 	pacing_requests++;
 
 	if(scenario == PACING_FAIL) {
@@ -110,7 +116,7 @@ int __wrap_openat(int directory, const char *name, int flags, ...) {
 		assert_string_equal(name, "testtun0");
 		assert_true(flags & O_DIRECTORY);
 
-		if(!created && scenario != EXISTING) {
+		if(!created && scenario != EXISTING && scenario != PERSISTENT) {
 			errno = ENOENT;
 			return -1;
 		}
@@ -126,6 +132,32 @@ int __wrap_openat(int directory, const char *name, int flags, ...) {
 
 	assert_int_equal(directory, 21);
 	assert_true(flags & O_NOFOLLOW);
+	attribute_accesses++;
+
+	if(!strcmp(name, "tx_queue_len")) {
+		ring_attribute_opens++;
+
+		if(flags & O_WRONLY) {
+			ring_write_opens++;
+			assert_false(scenario == RING_ALREADY_FLOOR || scenario == RING_LARGER_DEFAULT);
+
+			if(scenario == RING_DENIED_WRITE) {
+				errno = EACCES;
+				return -1;
+			}
+
+			opens++;
+			return 26;
+		}
+
+		if(scenario == RING_DENIED_READ) {
+			errno = EACCES;
+			return -1;
+		}
+
+		opens++;
+		return 25;
+	}
 
 	if(!strcmp(name, "ifindex")) {
 		opens++;
@@ -202,7 +234,25 @@ unsigned __wrap_if_nametoindex(const char *name) {
 ssize_t __wrap_read(int fd, void *buffer, size_t count) {
 	const char *text;
 
-	if(fd == 22) {
+	char ring_text[32];
+
+	if(fd == 25) {
+		ring_reads++;
+
+		if(scenario == RING_READ_FAIL || (scenario == RING_READBACK_FAIL && ring_reads > 1)) {
+			errno = EIO;
+			return -1;
+		}
+
+		if(scenario == RING_INVALID_READ || (scenario == RING_READBACK_INVALID && ring_reads > 1)) {
+			text = "500junk\n";
+		} else if(scenario == RING_WRONG_READBACK && ring_reads > 1) {
+			text = "500\n";
+		} else {
+			snprintf(ring_text, sizeof(ring_text), "%lu\n", ring_value);
+			text = ring_text;
+		}
+	} else if(fd == 22) {
 		text = scenario == BAD_INDEX ? "8\n" : scenario == INVALID_INDEX ? "7junk\n" : "7\n";
 	} else {
 		assert_int_equal(fd, 24);
@@ -220,6 +270,27 @@ ssize_t __wrap___read_chk(int fd, void *buffer, size_t count, size_t buffer_size
 	return __wrap_read(fd, buffer, count);
 }
 ssize_t __wrap_write(int fd, const void *buffer, size_t count) {
+	if(fd == 26) {
+		assert_int_equal(count, 5);
+		assert_memory_equal(buffer, "4096\n", 5);
+		ring_writes++;
+		ring_value = 4096;
+
+		if(scenario == RING_WRITE_FAIL) {
+			/* A later kernel failure can follow a driver resize; discard our
+			 * exclusive device instead of trusting a nominal rollback. */
+			errno = EIO;
+			return -1;
+		}
+
+		if(scenario == RING_SHORT_WRITE) {
+			ring_value = 409;
+			return 4;
+		}
+
+		return 5;
+	}
+
 	assert_int_equal(fd, 23);
 	assert_int_equal(count, 6);
 	assert_memory_equal(buffer, "20000\n", 6);
@@ -227,10 +298,12 @@ ssize_t __wrap_write(int fd, const void *buffer, size_t count) {
 	return scenario == SHORT_WRITE || scenario == REOPEN_FAIL ? 5 : 6;
 }
 int __wrap_close(int fd) {
-	assert_true(fd == 10 || (fd >= 20 && fd <= 24));
+	assert_true(fd == 10 || (fd >= 20 && fd <= 26));
 
 	if(fd == 10) {
 		assert_true(created);
+		ring_value_at_close = ring_value;
+		ring_value = 500;
 		device_closed = true;
 		created = false;
 	}
@@ -244,6 +317,9 @@ static void reset(enum scenario_t next) {
 	created = device_closed = false;
 	napi_requests = ordinary_requests = writes = opens = closes = 0;
 	pacing_requests = pacing_logs = 0;
+	attribute_accesses = ring_reads = ring_writes = ring_attribute_opens = ring_write_opens = 0;
+	ring_value = next == RING_ALREADY_FLOOR ? 4096 : next == RING_LARGER_DEFAULT ? 8192 : 500;
+	ring_value_at_close = 0;
 }
 static struct ifreq ordinary_request(void) {
 	struct ifreq request = {.ifr_flags = IFF_TUN};
@@ -265,11 +341,14 @@ static void test_enabled_only_after_verified_timeout(void **state) {
 	assert_int_equal(pacing_requests, 1);
 	assert_int_equal(pacing_logs, 0);
 	assert_false(device_closed);
+	assert_int_equal(ring_reads, 2);
+	assert_int_equal(ring_writes, 1);
+	assert_int_equal(ring_value, 4096);
 	assert_int_equal(opens, closes);
 }
 static void test_unavailable_keeps_existing_normal_path(void **state) {
 	(void)state;
-	const enum scenario_t unavailable[] = {NONROOT, READONLY_FS, NO_SYSFS, OLD_KERNEL, EXISTING,
+	const enum scenario_t unavailable[] = {NONROOT, READONLY_FS, NO_SYSFS, OLD_KERNEL, EXISTING, PERSISTENT,
 	                                       EXISTING_RACE, UNSUPPORTED_IOCTL
 	                                      };
 
@@ -283,6 +362,9 @@ static void test_unavailable_keeps_existing_normal_path(void **state) {
 		assert_int_equal(fd, 10);
 		assert_int_equal(ordinary_requests, 1);
 		assert_int_equal(writes, 0);
+		assert_int_equal(attribute_accesses, 0);
+		assert_int_equal(ring_attribute_opens, 0);
+		assert_int_equal(ring_writes, 0);
 		assert_int_equal(pacing_requests, 0);
 		assert_false(device_closed);
 		assert_false(request.ifr_flags & (IFF_NAPI | IFF_TUN_EXCL));
@@ -351,6 +433,9 @@ static void test_tap_and_automatic_names_skip_optimization(void **state) {
 		assert_int_equal(napi_requests, 0);
 		assert_int_equal(ordinary_requests, 1);
 		assert_int_equal(writes, 0);
+		assert_int_equal(attribute_accesses, 0);
+		assert_int_equal(ring_attribute_opens, 0);
+		assert_int_equal(ring_writes, 0);
 		assert_int_equal(pacing_requests, 0);
 		assert_int_equal(opens, 0);
 	}
@@ -372,6 +457,61 @@ static void test_pacing_failure_keeps_verified_napi(void **state) {
 	assert_int_equal(pacing_logs, 1);
 	assert_int_equal(opens, closes);
 }
+static void test_ring_floor_preserves_larger_existing_defaults(void **state) {
+	(void)state;
+	const enum scenario_t defaults[] = {RING_ALREADY_FLOOR, RING_LARGER_DEFAULT};
+
+	for(unsigned i = 0; i < sizeof(defaults) / sizeof(*defaults); i++) {
+		reset(defaults[i]);
+		unsigned long original = ring_value;
+		int fd = 10;
+		bool enabled = false;
+		struct ifreq request = ordinary_request();
+		assert_int_equal(tun_napi_setup("/dev/net/tun", &fd, &request, &enabled), 0);
+		assert_true(enabled);
+		assert_false(device_closed);
+		assert_int_equal(fd, 10);
+		assert_int_equal(ring_value, original);
+		assert_int_equal(ring_reads, 1);
+		assert_int_equal(ring_attribute_opens, 1);
+		assert_int_equal(ring_write_opens, 0);
+		assert_int_equal(ring_writes, 0);
+		assert_int_equal(writes, 1);
+		assert_int_equal(pacing_requests, 1);
+		assert_int_equal(opens, closes);
+	}
+}
+
+static void test_ring_failure_reopens_only_our_fresh_device(void **state) {
+	(void)state;
+	const enum scenario_t failures[] = {
+		RING_DENIED_READ, RING_READ_FAIL, RING_INVALID_READ, RING_DENIED_WRITE,
+		RING_WRITE_FAIL, RING_SHORT_WRITE, RING_WRONG_READBACK,
+		RING_READBACK_FAIL, RING_READBACK_INVALID,
+	};
+
+	for(unsigned i = 0; i < sizeof(failures) / sizeof(*failures); i++) {
+		reset(failures[i]);
+		int fd = 10;
+		bool enabled = true;
+		struct ifreq request = ordinary_request();
+		assert_int_equal(tun_napi_setup("/dev/net/tun", &fd, &request, &enabled), 0);
+		assert_false(enabled);
+		assert_true(device_closed);
+		assert_int_equal(fd, 11);
+		assert_int_equal(napi_requests, 1);
+		assert_int_equal(ordinary_requests, 1);
+		assert_int_equal(writes, 1);
+		assert_int_equal(pacing_requests, 0);
+		assert_false(request.ifr_flags & (IFF_NAPI | IFF_TUN_EXCL));
+		assert_int_equal(opens, closes);
+
+		if(failures[i] == RING_WRITE_FAIL) {
+			assert_int_equal(ring_value_at_close, 4096);
+		}
+	}
+}
+
 int main(void) {
 	const struct CMUnitTest tests[] = {
 		cmocka_unit_test(test_enabled_only_after_verified_timeout),
@@ -380,6 +520,8 @@ int main(void) {
 		cmocka_unit_test(test_reopen_and_normal_attach_errors_propagate),
 		cmocka_unit_test(test_tap_and_automatic_names_skip_optimization),
 		cmocka_unit_test(test_pacing_failure_keeps_verified_napi),
+		cmocka_unit_test(test_ring_floor_preserves_larger_existing_defaults),
+		cmocka_unit_test(test_ring_failure_reopens_only_our_fresh_device),
 	};
 	return cmocka_run_group_tests(tests, NULL, NULL);
 }

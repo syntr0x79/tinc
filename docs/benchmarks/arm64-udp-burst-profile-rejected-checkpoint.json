@@ -1,0 +1,101 @@
+{
+  "accepted": false,
+  "decision": {
+    "accepted": false,
+    "audit": {
+      "path": "burst-profile-independent-acceptance-audit.json",
+      "sha256": "632438db447daa026aff5d3a494e292f4722fc9cf1bd6c4c0ebc9e3f109209c1"
+    },
+    "baseline_manifest": {
+      "path": "baseline-source-manifest.json",
+      "sha256": "c7c9bee5d0ee8ba05f9bb441c7fea156d60437ba6670a317848a64c001c11f5f"
+    },
+    "candidate_tincd_sha256": "567d9dca229bbebffb2ea276bdd91a8289e87497816d9e871f144399b51f952c",
+    "collection_gate": "Current performance/functional/build workloads have stopped and root explicitly authorized historical packaging. No current adaptive source or lifecycle proof is included or claimed by this historical checkpoint.",
+    "collection_ready": true,
+    "historical_revert_proof": {
+      "path": "burst-profile-reverted-source228.json",
+      "sha256": "b85301b3217b396681e67414fdbaf5dbf46f930740bd775919aef3a4423b0396"
+    },
+    "historical_scope": "This decision concerns only static567d complete40 and recordedhistorical228 NATbaseline revert. It makes no assertion about current234-source adaptivecandidate or finalVM lifecycle.",
+    "lifecycle_finalized": false,
+    "outcome": "rejected",
+    "reason": "Static joint4096+8MiB receive request rejected: TCPp99 increased in all12 matched pairs. This is not a decision about the later adaptive candidate.",
+    "schema_version": 1,
+    "stages": {
+      "mixed": {
+        "reason": "Full historical40 series; performance rejected independently of completeness",
+        "status": "complete"
+      },
+      "tcp": {
+        "reason": "Full historical40 series; performance rejected independently of completeness",
+        "status": "complete"
+      },
+      "udp": {
+        "reason": "Full historical40 series; performance rejected independently of completeness",
+        "status": "complete"
+      }
+    }
+  },
+  "fault_scope": "Two v2 forced source-drain pauses are controlled fault stress, not natural speedup. v0 preflight failed before execution and is retained without counting as a successful fault.",
+  "historical_source": {
+    "production_count": 228,
+    "revert_proof_sha256": "b85301b3217b396681e67414fdbaf5dbf46f930740bd775919aef3a4423b0396",
+    "scope": "At the recorded rejection checkpoint only. No assertion about current/future repository source."
+  },
+  "incomplete": false,
+  "lifecycle_finalized": false,
+  "limits": [
+    "REJECTED due to TCP latency; passing correctness/source checks do not imply performance acceptance.",
+    "No final VM deletion/clock restoration is claimed. The task VM may remain alive for later candidates.",
+    "Preparation manifests preserve historical conditional wording; final rejection and historical revert proof take precedence.",
+    "Counter windows differ; kernel/socket counts are not summed into application loss."
+  ],
+  "manual_tcp_scope": {
+    "planned": 16,
+    "reason": "Root amendmentbeforeTCP removes duplicate manualTCP; finalUDPafter4096 alsohas carrierloss451, so capacityalone notaccepted. Awaitindependentaudit/newplan.",
+    "status": "not_run"
+  },
+  "outcome": "rejected",
+  "raw_archive": {
+    "bytes": 15167369,
+    "embedded_files": 843,
+    "excluded_files": 6,
+    "file": "arm64-udp-burst-profile-rejected-checkpoint.json.gz",
+    "gzip_mtime": 0,
+    "sha256": "015470d31b842c80b18a30ca3ea8f395f296f8effe3a0f910260cc7b47e2c661",
+    "uncompressed_sha256": "24e25fded2102efe812a7927a0974ac4141a885d56c8edca8502b32e9afa880a",
+    "utf8_checksum_roundtrip": true
+  },
+  "schema_version": 1,
+  "scope": "Historical rejected static567d joint profile, complete natural40 and controlled faults; earlier exploration/control texts are retained separately in the file inventory.",
+  "stage_coverage": {
+    "mixed": {
+      "complete": true,
+      "failed_or_interrupted": [],
+      "planned": 8,
+      "reason": "Full historical40 series; performance rejected independently of completeness",
+      "recorded": 8,
+      "status": "complete",
+      "unexecuted": []
+    },
+    "tcp": {
+      "complete": true,
+      "failed_or_interrupted": [],
+      "planned": 16,
+      "reason": "Full historical40 series; performance rejected independently of completeness",
+      "recorded": 16,
+      "status": "complete",
+      "unexecuted": []
+    },
+    "udp": {
+      "complete": true,
+      "failed_or_interrupted": [],
+      "planned": 16,
+      "reason": "Full historical40 series; performance rejected independently of completeness",
+      "recorded": 16,
+      "status": "complete",
+      "unexecuted": []
+    }
+  }
+}

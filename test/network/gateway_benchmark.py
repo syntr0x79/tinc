@@ -9,6 +9,7 @@ namespaces. The external endpoint is a lab namespace, never the host Internet.
 import argparse
 import ipaddress
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -23,6 +24,10 @@ import uuid
 from tun_benchmark import (
     assess_iperf_version,
     cleanup_command,
+    clock_control_cpu,
+    clock_preflight,
+    log_clock_failure,
+    publish_clocked_result,
     command,
     counter_delta,
     cpu_command,
@@ -184,6 +189,108 @@ def transport_counts(names, deltas):
     return result
 
 
+def positive_bitrate(value):
+    """Keep auxiliary load finite and paced, without iperf's burst syntax."""
+    match = re.fullmatch(r"(\d+(?:\.\d*)?|\.\d+)([KMG]?)", value, re.I)
+    if not match or not math.isfinite(float(match[1])) or float(match[1]) <= 0:
+        raise argparse.ArgumentTypeError("a finite positive bitrate such as 100M is required")
+    return value
+
+
+def iperf_peer_proof(iperf, expected_peer):
+    peers = [entry.get("remote_host") for entry in
+             iperf.get("server_output_json", {}).get("start", {}).get("connected", [])]
+    if not peers or any(ipaddress.ip_address(peer) != ipaddress.ip_address(expected_peer) for peer in peers):
+        raise RuntimeError(f"external peer address does not prove expected routing/NAT: {peers!r}, expected {expected_peer}")
+    return {"expected": expected_peer, "observed": peers}
+
+
+def wait_background_socket(namespace, udp, children):
+    """Bound readiness checks to the auxiliary iperf port in its lab namespace."""
+    arguments = ["ss", "-H", "-n", "-u" if udp else "-t",
+                 "-a" if udp else "-l", "sport = :15202"]
+    deadline = time.monotonic() + 5
+    while True:
+        if any(child.poll() is not None for child in children):
+            raise RuntimeError("auxiliary iperf process exited before socket readiness")
+        response = ns_command(namespace, *arguments, check=False, timeout=1)
+        if response.returncode == 0 and response.stdout.strip():
+            return {"namespace": namespace, "arguments": arguments,
+                    "stdout": response.stdout, "epoch_seconds": time.time(),
+                    "monotonic_seconds": time.monotonic(),
+                    "scope": "socket readiness, not a timestamp of the first data packet"}
+        if time.monotonic() >= deadline:
+            raise RuntimeError("auxiliary iperf socket did not become ready")
+        time.sleep(0.02)
+
+
+def start_background_udp(args, namespaces, external, affinity, root, processes, logs):
+    """Start an opposite-direction UDP load before the measured TCP command."""
+    family = ["-6"] if args.ipv6 else []
+    server_command = cpu_command([
+        "ip", "netns", "exec", namespaces[2], "iperf3", "-s", "--json",
+        *family, "-B", external, "-p", "15202",
+    ], affinity[3] if affinity else None)
+    server_log = (root / "iperf-background-server.log").open("w")
+    logs.append(server_log)
+    server = subprocess.Popen(server_command, stdout=server_log, stderr=server_log)
+    processes.append(server)
+    wait_background_socket(namespaces[2], False, [server])
+    arguments = cpu_command([
+        "ip", "netns", "exec", namespaces[0], "iperf3", "-c", external,
+        *family, "-p", "15202", "--json", "--get-server-output",
+        "-u", "-b", args.background_udp_bandwidth, "-l", "1200", "-P", "1",
+        "-O", "0", "-t", str(args.seconds + 5),
+        *([] if args.reverse else ["-R"]),
+    ], affinity[2] if affinity else None)
+    stdout_path, stderr_path = root / "iperf-background.json", root / "iperf-background.stderr"
+    stdout, stderr = stdout_path.open("w"), stderr_path.open("w")
+    logs.extend((stdout, stderr))
+    started = {"epoch_seconds": time.time(), "monotonic_seconds": time.monotonic()}
+    process = subprocess.Popen(arguments, stdout=stdout, stderr=stderr)
+    processes.append(process)
+    ready = wait_background_socket(namespaces[2], True, [server, process])
+    return {"process": process, "server": server, "command": arguments,
+            "server_command": server_command, "command_start": started,
+            "socket_ready": ready, "stdout_path": stdout_path, "stderr_path": stderr_path,
+            "scheduler_at_start": process_scheduler(process)}
+
+
+def finish_background_udp(background, args, expected_peer, main_start, main_finished):
+    """Retain the complete auxiliary result and its deliberately wider window."""
+    process = background["process"]
+    # A naturally completed TCP command must still have concurrent UDP load.
+    # The caller captures this before waiting for ping or collecting counters.
+    if not background["active_after_main"]:
+        raise RuntimeError("auxiliary UDP ended before the main TCP command completed")
+    elapsed = time.monotonic() - background["command_start"]["monotonic_seconds"]
+    process.wait(timeout=max(0.001, args.seconds + 20 - elapsed))
+    finished = {"epoch_seconds": time.time(), "monotonic_seconds": time.monotonic()}
+    stdout, stderr = background["stdout_path"].read_text(), background["stderr_path"].read_text()
+    try:
+        iperf = json.loads(stdout)
+    except json.JSONDecodeError as error:
+        raise RuntimeError("invalid auxiliary iperf output: " + stdout + stderr) from error
+    if process.returncode or "error" in iperf or iperf.get("end", {}).get("sum_received", {}).get("bytes", 0) <= 0:
+        raise RuntimeError("auxiliary iperf failed/no received data: " + stdout + stderr)
+    proof = iperf_peer_proof(iperf, expected_peer)
+    receiver = iperf["server_output_json"] if args.reverse else iperf
+    return {
+        "transport": "udp", "direction": "forward" if args.reverse else "reverse",
+        "application_bandwidth_requested": args.background_udp_bandwidth,
+        "streams": 1, "udp_payload_bytes": 1200, "requested_duration_seconds": args.seconds + 5,
+        "command": background["command"], "server_command": background["server_command"],
+        "command_start": background["command_start"], "command_finish_observed": finished,
+        "socket_ready": background["socket_ready"], "active_after_main_command": True,
+        "main_command_start": main_start, "main_command_finish_observed": main_finished,
+        "scheduler_at_start": background["scheduler_at_start"], "external_peer_proof": proof,
+        "iperf": iperf, "receiver_intervals": receiver.get("intervals", []),
+        "scope": "auxiliary whole-test UDP loss includes load before/after main TCP; retain receiver intervals for analysis, not exactly aligned loss during TCP",
+        "cpu_affinity_scope": "auxiliary client/server share the main iperf client/server CPUs when affinity is requested; added application CPU contention is part of both variants",
+        "clock_scope": "command spawn/readiness/wait-observation clocks; iperf interval boundaries are relative to its internal test start, not exact spawn-clock boundaries",
+    }
+
+
 def run(args):
     if sys.platform != "linux" or os.geteuid() != 0:
         raise RuntimeError("requires root in an isolated Linux test VM")
@@ -205,6 +312,8 @@ def run(args):
     if not guard["parsed_version"] or tuple(guard["parsed_version"]) < (3, 18, 0):
         raise RuntimeError("gateway comparisons require a known iperf3 >=3.18 selected through PATH")
 
+    preflight = clock_preflight(environment)
+    clock_observation = {"preflight": preflight, "control_cpu": clock_control_cpu(args)}
     token = uuid.uuid4().hex[:8]
     namespaces = [f"tgw-{token}-{role}" for role in ("c", "g", "e")]
     names = ["gateway_client", "vpn_gateway"]
@@ -360,13 +469,24 @@ def run(args):
             errors_before = [tun_write_errors(directory) for directory in directories]
             scheduler_before = {role: process_scheduler(process) for role, process in daemon_roles.items()}
             scheduler_before["iperf_server"] = process_scheduler(server)
+            background = None
+            if args.background_udp_bandwidth is not None:
+                background = start_background_udp(
+                    args, namespaces, external[1], affinity, root, processes, log_handles)
+                scheduler_before["background_iperf_server"] = process_scheduler(background["server"])
             probe = latency_ping_start(namespaces[0], external[1], args, root, processes, log_handles)
             before, started = cpu_seconds(daemons), time.monotonic()
             measured, client_scheduler, command_start = measured_client(
-                client + flags, args.seconds + 30, processes, affinity[2] if affinity else None)
+                client + flags, args.seconds + 30, processes, affinity[2] if affinity else None,
+                clock_observation=clock_observation)
             wall, cpu = time.monotonic() - started, cpu_seconds(daemons) - before
+            command_finished = {"epoch_seconds": time.time(), "monotonic_seconds": time.monotonic()}
+            if background is not None:
+                background["active_after_main"] = background["process"].poll() is None
             scheduler_after = {role: process_scheduler(process) for role, process in daemon_roles.items()}
             scheduler_after["iperf_server"] = process_scheduler(server)
+            if background is not None:
+                scheduler_after["background_iperf_server"] = process_scheduler(background["server"])
             latency = latency_ping_finish(probe, command_start, args.seconds)
             kernel_after = [network_statistics(ns, index < 2) for index, ns in enumerate(namespaces)]
             routing_after = [routing_statistics(ns) for ns in namespaces]
@@ -377,15 +497,16 @@ def run(args):
                 raise RuntimeError("invalid iperf output: " + measured.stdout + measured.stderr) from error
             if measured.returncode or "error" in iperf or iperf.get("end", {}).get("sum_received", {}).get("bytes", 0) <= 0:
                 raise RuntimeError("iperf failed/no received data: " + measured.stdout + measured.stderr)
-            peers = [entry.get("remote_host") for entry in iperf.get("server_output_json", {}).get("start", {}).get("connected", [])]
             expected_peer = overlay[0] if args.ipv6 else external[0]
-            if not peers or any(ipaddress.ip_address(peer) != ipaddress.ip_address(expected_peer) for peer in peers):
-                raise RuntimeError(f"external peer address does not prove expected routing/NAT: {peers!r}, expected {expected_peer}")
+            peer_proof = iperf_peer_proof(iperf, expected_peer)
             udp_after = [udp_statistics(tinc, directory) for directory in directories]
             deltas = [counter_delta(before, after) for before, after in zip(udp_before, udp_after)]
             states_after = [node_state(tinc, directories[i], names[1 - i]) for i in range(2)]
             if not ready_states(states_after, args):
                 raise RuntimeError("VPN transport degraded during measurement: " + json.dumps(states_after))
+            background_result = finish_background_udp(
+                background, args, expected_peer, command_start, command_finished
+            ) if background is not None else None
             result = {
                 "benchmark": "kernel-tun-routed-gateway-iperf3",
                 "scope": "three isolated Linux namespaces on one native host; laboratory external endpoint, no physical WAN",
@@ -395,7 +516,7 @@ def run(args):
                              "namespace_inodes": namespace_inodes,
                              "underlay": underlay, "overlay": overlay, "external": external,
                              "external_cidr": external_cidr, "overlay_cidr": overlay_cidr},
-                "external_peer_proof": {"expected": expected_peer, "observed": peers,
+                "external_peer_proof": {**peer_proof,
                                         "external_route_to_overlay_returncode": return_route.returncode,
                                         "external_route_to_overlay_stdout": return_route.stdout,
                                         "external_route_to_overlay_stderr": return_route.stderr},
@@ -408,6 +529,7 @@ def run(args):
                 "application_bandwidth_requested": args.bandwidth,
                 "application_bandwidth_scope": "iperf target per stream; 0 means unlimited",
                 "application_socket_buffer_requested": args.socket_buffer,
+                "background_udp": background_result,
                 "udp_payload_bytes": payload if args.udp else None,
                 "latency_ping": latency, "iperf_sender_rtt": iperf_sender_rtt(iperf, args.reverse),
                 "peer_state": states, "peer_state_after": states_after,
@@ -418,7 +540,11 @@ def run(args):
                 "kernel_network_stats_delta": [network_delta(b, a) for b, a in zip(kernel_before, kernel_after)],
                 "routing_before": routing_before, "routing_after": routing_after,
                 "firewall_counter_scope": "iptables-save counters; NAT rules count first packet of a tracked flow, not its entire byte volume",
-                "counter_delta_window": "full client command including omitted first second and ping drain; sequential snapshots outside daemon CPU interval",
+                "counter_delta_window": (
+                    "full main client command, omitted first second, auxiliary UDP startup and a post-main tail through ping/counter collection; auxiliary whole-test loss has a wider window; sequential snapshots outside daemon CPU interval"
+                    if background is not None else
+                    "full client command including omitted first second and ping drain; sequential snapshots outside daemon CPU interval"
+                ),
                 "tun_write_errors_before": errors_before, "tun_write_errors_after": errors_after,
                 "tun_write_errors_delta": [a - b for b, a in zip(errors_before, errors_after)],
                 "wall_seconds": round(wall, 4), "tincd_cpu_seconds": round(cpu, 4),
@@ -442,9 +568,11 @@ def run(args):
                     "scope": "command spawn clock plus omit/requested duration; approximates the measured phase, not iperf's actual internal interval boundaries",
                 },
             }
-            print(json.dumps(result, sort_keys=True))
-        except Exception:
-            for path in [*(directory / "daemon.log" for directory in directories), root / "iperf-server.log"]:
+            publish_clocked_result(result, clock_observation)
+        except BaseException:
+            log_clock_failure(clock_observation)
+            for path in [*(directory / "daemon.log" for directory in directories), root / "iperf-server.log",
+                         root / "iperf-background-server.log", root / "iperf-background.json", root / "iperf-background.stderr"]:
                 if path.exists():
                     print(f"{path.name}:\n{path.read_text()[-10000:]}", file=sys.stderr)
             raise
@@ -460,7 +588,7 @@ def run(args):
                 cleanup_command("ip", "link", "del", interface)
 
 
-def parse_args():
+def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--tinc", required=True)
     parser.add_argument("--tincd", required=True)
@@ -475,6 +603,8 @@ def parse_args():
     parser.add_argument("--reverse", action="store_true")
     parser.add_argument("--udp", action="store_true")
     parser.add_argument("--bandwidth", default="0", help="iperf target per stream, 0=unlimited")
+    parser.add_argument("--background-udp-bandwidth", type=positive_bitrate,
+                        help="optional one-stream opposite-direction UDP load (e.g.100M), only with unlimited TCP main")
     parser.add_argument("--packet-length", type=int)
     parser.add_argument("--streams", type=int, default=1)
     parser.add_argument("--socket-buffer")
@@ -482,7 +612,7 @@ def parse_args():
     parser.add_argument("--latency-ping", action="store_true")
     parser.add_argument("--ping-cpu", type=int)
     parser.add_argument("--cpu-affinity", nargs=4, type=int, metavar=("CLIENT_TINC", "GATEWAY_TINC", "IPERF_CLIENT", "IPERF_SERVER"))
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.seconds < 1 or not (1280 if args.ipv6 else 576) <= args.mtu <= 1400:
         parser.error("positive --seconds and MTU 576..1400 (IPv6:1280..1400) required")
     if not (1280 if args.ipv6 else 576) <= args.external_mtu <= 65535:
@@ -491,6 +621,11 @@ def parse_args():
         parser.error("--streams must be 1..128")
     if args.packet_length is not None and (not args.udp or not 1 <= args.packet_length <= args.mtu - (48 if args.ipv6 else 28)):
         parser.error("--packet-length requires --udp and must fit the configured MTU")
+    if args.background_udp_bandwidth is not None:
+        if args.udp or args.bandwidth != "0":
+            parser.error("--background-udp-bandwidth requires unlimited TCP main (--bandwidth 0, no --udp)")
+        if 1200 > min(args.mtu, args.external_mtu) - (48 if args.ipv6 else 28):
+            parser.error("--background-udp-bandwidth requires both MTUs to fit a 1200-byte UDP payload")
     available = os.sched_getaffinity(0) if hasattr(os, "sched_getaffinity") else set()
     if args.cpu_affinity and (len(set(args.cpu_affinity)) != 4 or not set(args.cpu_affinity) <= available):
         parser.error("--cpu-affinity requires four distinct available Linux CPUs")

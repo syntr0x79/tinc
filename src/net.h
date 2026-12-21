@@ -107,12 +107,19 @@ typedef struct vpn_packet_t {
 #define PKT_MAC 2
 #define PKT_PROBE 4
 
+#ifdef HAVE_LINUX
+#include "linux/udp_adaptive_state.h"
+#endif
+
 typedef struct listen_socket_t {
 	io_t tcp;
 	io_t udp;
 	sockaddr_t sa;
 	bool bindto;
 	bool udp_gro;
+#ifdef HAVE_LINUX
+	udp_adaptive_state_t udp_adaptive;
+#endif
 	int priority;
 } listen_socket_t;
 
@@ -151,6 +158,8 @@ extern int listen_sockets;
 extern io_t unix_socket;
 extern int keylifetime;
 extern int udp_rcvbuf;
+extern bool udp_adaptive_requested;
+extern bool udp_adaptive_device_ready;
 extern int udp_sndbuf;
 extern bool udp_rcvbuf_warnings;
 extern bool udp_sndbuf_warnings;
@@ -221,6 +230,9 @@ extern void retry(void);
 extern int reload_configuration(void);
 extern void load_all_nodes(void);
 extern void try_tx(struct node_t *n, bool mtu);
+extern void udp_keepalive_start(void);
+extern void udp_keepalive_stop(void);
+extern void udp_keepalive_refresh(void);
 extern void tarpit(int fd);
 
 #ifndef HAVE_WINDOWS

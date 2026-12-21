@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+
+: "${INTERFACE:?tinc must set INTERFACE}"
+ip link set dev "$INTERFACE" down

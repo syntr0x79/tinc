@@ -1,9 +1,11 @@
 # tinc — syntr0x79 fork
 
-Source-only Linux client and server VPN, based on tinc 1.1.
+Source-only Linux VPN with client/server and flat Ethernet mesh profiles, based on tinc 1.1.
 Both roles use `tincd`, with `tinc` for configuration and control.
 
 - [Compile and configure a Linux client and server](docs/LINUX.md)
+- [Configure a flat Ethernet mesh between Linux nodes](docs/LINUX_MESH.md)
+- [Six-second keepalive for idle direct UDP and short NAT timeouts](docs/UDP_KEEPALIVE.md)
 - [Fork changes, performance work, optional client integration and tests](docs/FORK.md)
 - [VPN profiling and before/after throughput measurements](docs/PERFORMANCE.md)
 - [ARM64 TCP-over-TUN throughput optimization](docs/TUN_PERFORMANCE.md)
@@ -11,6 +13,8 @@ Both roles use `tincd`, with `tinc` for configuration and control.
 - [UDP loss diagnosis and corrected ARM64 measurements](docs/UDP_DIAGNOSIS.md)
 - [ARM64 IPv4 NAT and IPv6 gateway validation](docs/GATEWAY_VALIDATION.md)
 - [ARM64 gateway TUN queue investigation and rejected optimizations](docs/GATEWAY_TUN_QUEUE.md)
+- [ARM64 UDP receive fairness investigation](docs/QUEUE_FAIRNESS.md)
+- [ARM64 UDP loss reduction and adaptive buffering validation](docs/UDP_LOAD_LOSS.md)
 - [Initial validation results](docs/VALIDATION.md)
 
 This fork adds TCP multihop delivery fixes, authenticated UDP outage recovery,

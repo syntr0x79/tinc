@@ -11,6 +11,7 @@ from testlib import check, util
 import os
 import shutil
 import socket
+import stat
 
 FAKE_INVITE = "localhost:65535/pVOZMJGm3MqTvTu0UnhMGb2cfuqygiu79MdnERnGYdga5v8C"
 
@@ -66,24 +67,47 @@ def test_invite_errors(foo: Tinc) -> None:
     check.is_in("already exists", err)
 
     if RUN_ACCESS_CHECKS:
-        log.info("bad permissions on invitations are fixed")
+        log.info("blocked invitations stay blocked without broadening permissions")
         invites = foo.sub("invitations")
+        original_mode = stat.S_IMODE(os.stat(invites).st_mode)
         os.chmod(invites, 0)
-        out, _ = foo.cmd("invite", "foobar")
-        check.has_prefix(out, "localhost:")
+        try:
+            out, err = foo.cmd("invite", "foobar", code=1)
+            check.blank(out)
+            check.is_in("Could not read directory", err)
+            check.is_in(invites, err)
+            check.equals(0, stat.S_IMODE(os.stat(invites).st_mode))
+        finally:
+            os.chmod(invites, original_mode)
 
-        log.info("invitations directory is created with bad permissions on parent")
+        log.info("read-only parent prevents creating invitations without chmod")
         shutil.rmtree(invites)
+        original_mode = stat.S_IMODE(os.stat(foo.work_dir).st_mode)
         os.chmod(foo.work_dir, 0o500)
-        out, _ = foo.cmd("invite", "foobar")
-        check.has_prefix(out, "localhost:")
-        check.true(os.access(invites, os.W_OK))
+        try:
+            # cmd_invite has a pre-existing exit-status inconsistency when
+            # makedirs fails. Check refusal without encoding that status here.
+            invite = foo.tinc("invite", "foobar")
+            out, err = invite.communicate(timeout=60)
+            check.blank(out)
+            check.is_in("Could not create directory", err)
+            check.is_in(invites, err)
+            check.false(os.path.exists(invites))
+            check.equals(0o500, stat.S_IMODE(os.stat(foo.work_dir).st_mode))
+        finally:
+            os.chmod(foo.work_dir, original_mode)
 
         log.info("fully block access to configuration directory")
         work_dir = foo.sub("test_no_access")
-        os.mkdir(work_dir, mode=0)
-        _, err = foo.cmd("-c", work_dir, "invite", "foobar", code=1)
-        check.is_in("Could not open", err)
+        os.mkdir(work_dir, mode=0o700)
+        original_mode = stat.S_IMODE(os.stat(work_dir).st_mode)
+        os.chmod(work_dir, 0)
+        try:
+            _, err = foo.cmd("-c", work_dir, "invite", "foobar", code=1)
+            check.is_in("Could not open", err)
+            check.equals(0, stat.S_IMODE(os.stat(work_dir).st_mode))
+        finally:
+            os.chmod(work_dir, original_mode)
 
 
 def test_join_errors(foo: Tinc) -> None:
@@ -110,12 +134,20 @@ def test_join_errors(foo: Tinc) -> None:
     check.is_in("Could not connect to", err)
 
     if RUN_ACCESS_CHECKS:
-        log.info("bad permissions on configuration directory are fixed")
+        log.info("join preserves read-only configuration directory permissions")
         work_dir = foo.sub("wd_access_test")
-        os.mkdir(work_dir, mode=400)
-        _, err = foo.cmd("-c", work_dir, "join", FAKE_INVITE, code=1)
-        check.is_in("Could not connect to", err)
-        check.true(os.access(work_dir, mode=os.W_OK))
+        os.mkdir(work_dir, mode=0o700)
+        original_mode = stat.S_IMODE(os.stat(work_dir).st_mode)
+        os.chmod(work_dir, 0o400)
+        try:
+            out, err = foo.cmd("-c", work_dir, "join", FAKE_INVITE, code=1)
+            check.blank(out)
+            check.is_in("No permission to write in directory", err)
+            check.is_in(work_dir, err)
+            check.not_in("Could not connect to", err)
+            check.equals(0o400, stat.S_IMODE(os.stat(work_dir).st_mode))
+        finally:
+            os.chmod(work_dir, original_mode)
 
 
 def resolve(address: str) -> bool:

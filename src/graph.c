@@ -328,4 +328,5 @@ void graph(void) {
 	sssp_bfs();
 	check_reachability();
 	mst_kruskal();
+	udp_keepalive_refresh();
 }

@@ -1079,6 +1079,14 @@ it does a lookup if your DNS server is not responding.
 This does not affect resolving hostnames to IP addresses from the
 configuration file, but whether hostnames should be resolved while logging.
 
+@cindex IffNapi
+@item IffNapi = <yes|no> (no) [experimental]
+Linux only: request NAPI for a fresh, exclusively owned TUN interface.
+Successful fresh setup raises its transmit ring to a minimum of 4096 packets,
+leaving a larger existing value unchanged. This ring policy applies independently
+of UDPAdaptiveBuffer and UDPRcvBuf. Existing/persistent interfaces, TAP and
+ordinary fallback do not receive this ring adjustment.
+
 @cindex Interface
 @item Interface = <@var{interface}>
 Defines the name of the interface corresponding to the virtual network device.
@@ -1269,9 +1277,13 @@ tinc always assumes a node is reachable over UDP.
 Note that tinc will never use UDP with nodes that have TCPOnly enabled.
 
 @cindex UDPDiscoveryKeepaliveInterval
-@item UDPDiscoveryKeepaliveInterval = <seconds> (9)
-The minimum amount of time between sending UDP ping datagrams to check UDP connectivity once it has been established.
-Note that these pings are large, since they are used to verify link MTU as well.
+@item UDPDiscoveryKeepaliveInterval = <seconds> (6)
+The positive interval between UDP connectivity probes on established direct UDP paths.
+These probes also maintain idle NAT mappings, including paths between nodes without a direct TCP metadata connection.
+They are scheduled independently of metadata pings and application traffic.
+No keepalives are sent to unconfirmed or unreachable nodes, through static relays,
+or when UDPDiscovery is disabled, TCPOnly is enabled, or IndirectData requires relaying.
+Path MTU discovery may send additional, larger probes separately.
 
 @cindex UDPDiscoveryInterval
 @item UDPDiscoveryInterval = <seconds> (2)
@@ -1285,6 +1297,24 @@ it will assume UDP communication is broken and will fall back to TCP.
 @cindex UDPInfoInterval
 @item UDPInfoInterval = <seconds> (5)
 The minimum amount of time between sending periodic updates about UDP addresses, which are mostly useful for UDP hole punching.
+
+@cindex UDPAdaptiveBuffer
+@item UDPAdaptiveBuffer = <yes|no> (no)
+Experimental Linux-only receive-buffer policy, disabled by default.
+It requires a successfully configured fresh NAPI TUN and no explicit UDPRcvBuf.
+The initial request remains 1 MiB. After an initial 100 ms quiet interval,
+accepted local plaintext UDP or UDP from the owned local device can request 8 MiB.
+Linux normally reports 2 MiB and 16 MiB accounting limits respectively.
+Keepalive/probe, ICMP and TCP control packets do not request growth.
+Observed inbound or outbound bulk TCP restores the old budget; the aggregate
+64 KiB/100 ms detector is a heuristic. Mixed traffic sharing a socket retains
+that budget while bulk TCP is observed; slow TCP and cold bursts may not benefit.
+Runtime transitions require existing CAP_NET_ADMIN. No additional privileges
+are requested or retained for this option. Failed growth leaves the old value;
+failed shrink can permanently degrade it below baseline or leave an unrestored
+high value with bounded retries. Transitions and actual readbacks are logged.
+Explicit UDPRcvBuf, including zero, always disables this receive-buffer policy.
+It does not affect ordinary TUN, TAP or unsupported NAPI receive-buffer defaults.
 
 @cindex UDPRcvBuf
 @item UDPRcvBuf = <bytes> (1048576)

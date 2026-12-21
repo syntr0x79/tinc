@@ -1,0 +1,17 @@
+{
+  "application_buffer_controls": "Four14-second trials, two reversed-order matched pairs, identical VPN executable; larger application buffers removed observed external UDP6 buffer errors but increased overall loss and source TUN drops in both pairs.",
+  "earlier_counter_trial": "14-second instrumented NAT-only UDP6 forward; measured loss0.22965%; cumulative GRO maximum197 predates measurement, source TUN and external UDP socket drops also observed.",
+  "instrumented_tincd_sha256": "77e9dcd99caa465d01ca5ebf800d962e73ed0a1b63e7763dce98a97a1de8b252",
+  "limitations": "Small native ARM64 VM diagnostics, no physical WAN or native x86; counter errors and TUN drops are not added to or equated with measured application loss. Both application send and receive buffers changed together.",
+  "pacing_source_inspection": "Installed iperf3.18 Linux sender did not use deprecated --pacing-timer for active pacing; no smoothing claim or pacing-timer control trial.",
+  "production_tincd_sha256": "1ee3eff145446bab88e8499079f7822a2c7cdf7506c6f166db0a3a6236e125d7",
+  "raw_archive": {
+    "bytes": 334699,
+    "embedded_files": 61,
+    "file": "arm64-nat-loss-diagnostics.json.gz",
+    "sha256": "e7ae62d59b21624dceef8a11cf7ce2d1733fa522438f544ab4a04d179b03e4fb"
+  },
+  "restoration": "UTF-8 payloads are byte-exact under embedded SHA256. No binaries, VM images or private keys. Guest buffer limits restored and test resources removed.",
+  "scope": "Diagnostic-only instrumentation and application-buffer workload controls; no accepted VPN optimization or throughput gain.",
+  "timing_trial": "20 measured seconds UDP6 forward at offered1G; measured loss0%, no reproduction of previous losses; timing windows and kernel counters include other boundaries."
+}

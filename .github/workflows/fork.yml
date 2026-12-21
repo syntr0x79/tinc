@@ -15,7 +15,7 @@ jobs:
       - name: Install test dependencies
         run: |
           sudo apt-get update
-          sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y build-essential meson ninja-build pkg-config libcmocka-dev netbase iproute2 iperf3 iputils-ping
+          sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y build-essential meson ninja-build pkg-config libcmocka-dev netbase iproute2 iptables iperf3 iputils-ping
       - name: Configure
         run: >-
           meson setup build --buildtype=release -Dcrypto=nolegacy
@@ -26,7 +26,7 @@ jobs:
           -Dcurses=disabled -Dvde=disabled --wrap-mode=nofallback
       - name: Unit, crypto, client and real daemon tests
         run: meson test -C build --suite unit --suite crypto --suite client --suite fork --print-errorlogs
-      - name: Isolated Linux TUN connectivity
+      - name: Isolated Linux connectivity and idle NAT
         if: matrix.simd && matrix.poly1305_64
         timeout-minutes: 5
         run: |
@@ -35,6 +35,13 @@ jobs:
           sudo python3 test/network/tun_benchmark.py --tinc "$PWD/build/src/tinc" --tincd "$PWD/build/src/tincd" --seconds 1 --reverse > tun-reverse.json
           sudo python3 test/network/tun_benchmark.py --tinc "$PWD/build/src/tinc" --tincd "$PWD/build/src/tincd" --seconds 1 --vpn-tcp-only > tun-tcp.json
           sudo python3 test/network/tun_benchmark.py --tinc "$PWD/build/src/tinc" --tincd "$PWD/build/src/tincd" --seconds 1 --tun-napi --latency-ping > tun-napi.json
+          sudo python3 test/network/mesh_network.py --tinc "$PWD/build/src/tinc" --tincd "$PWD/build/src/tincd" > flat-mesh.json
+          if sudo modprobe xt_recent; then
+            sudo python3 test/network/nat_keepalive.py --tinc "$PWD/build/src/tinc" --tincd "$PWD/build/src/tincd" > nat-six.json
+            sudo python3 test/network/nat_keepalive.py --tinc "$PWD/build/src/tinc" --tincd "$PWD/build/src/tincd" --negative-ten > nat-ten.json
+          else
+            echo "Skipping the NAT model: this runner has no xt_recent module"
+          fi
       - name: Supervised client profile
         run: |
           meson configure build -Dsocket_guard=true -Dclient_hooks=false

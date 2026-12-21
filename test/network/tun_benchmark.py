@@ -21,6 +21,8 @@ import tempfile
 import time
 import uuid
 
+import clock_guard
+
 
 def command(*args, check=True, timeout=10):
     """Run a command, retaining errors for a useful failure report."""
@@ -305,17 +307,68 @@ def sample_udp_sockets(namespace, namespace_pid, roles, started):
     return sample
 
 
-def measured_client(arguments, timeout, processes, cpu, udp_observation=None):
-    """Retain the client PID long enough to inspect its actual CPU mask."""
-    command_start = {
-        "epoch_seconds": time.time(),
-        "monotonic_seconds": time.monotonic(),
+def clock_preflight(environment):
+    """Reject uncertain or changed clocks before creating any namespace."""
+    result = clock_guard.calibrate()
+    environment["clock_preflight"] = result
+    if not result.get("allowed"):
+        print(json.dumps({"clock_validation": {"preflight": result}}, sort_keys=True),
+              file=sys.stderr, flush=True)
+        raise RuntimeError("clock preflight failed or was inconclusive; no network workload started")
+    return result
+
+
+def clock_control_cpu(args):
+    """Prefer the ping CPU, otherwise avoid explicitly pinned worker CPUs."""
+    if getattr(args, "ping_cpu", None) is not None:
+        return args.ping_cpu
+    affinity = getattr(args, "cpu_affinity", None)
+    if affinity and hasattr(os, "sched_getaffinity"):
+        free = os.sched_getaffinity(0) - set(affinity)
+        if free:
+            return min(free)
+    return None
+
+
+def log_clock_failure(observation):
+    if not observation.get("_stderr_logged"):
+        print(json.dumps({"clock_validation": {
+            "preflight": observation.get("preflight"), "command": observation.get("monitor")}},
+            sort_keys=True), file=sys.stderr, flush=True)
+        observation["_stderr_logged"] = True
+
+
+def publish_clocked_result(result, observation):
+    """Preserve full diagnostic JSON before rejecting an invalid trial."""
+    result["clock_validation"] = {
+        "preflight": observation.get("preflight"),
+        "command": observation.get("monitor"),
     }
-    process = subprocess.Popen(
-        arguments, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE
-    )
-    processes.append(process)
+    print(json.dumps(result, sort_keys=True), flush=True)
+    if not (observation.get("monitor") or {}).get("allowed"):
+        raise RuntimeError("command clock validation failed or was inconclusive; full result emitted for diagnostics")
+
+
+def measured_client(arguments, timeout, processes, cpu, udp_observation=None, clock_observation=None):
+    """Retain client placement and optionally observe clocks during its command."""
+    process = observer = None
     try:
+        if clock_observation is not None:
+            observer = clock_guard.ClockMonitor(
+                control_cpu=clock_observation.get("control_cpu"),
+                max_samples=math.ceil(timeout * 100) + 100,
+            )
+            observer.start()
+            if observer.errors:
+                raise RuntimeError("clock observer failed before client startup")
+        command_start = {
+            "epoch_seconds": time.time(),
+            "monotonic_seconds": time.monotonic(),
+        }
+        process = subprocess.Popen(
+            arguments, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+        )
+        processes.append(process)
         deadline = time.monotonic() + 0.5
         state = process_scheduler(process)
         # taskset execs in-place. Wait for its requested mask before recording
@@ -358,8 +411,25 @@ def measured_client(arguments, timeout, processes, cpu, udp_observation=None):
             command_start,
         )
     except BaseException:
-        stop_process(process)
+        if process is not None:
+            stop_process(process)
         raise
+    finally:
+        failed = sys.exc_info()[0] is not None
+        if observer is not None:
+            try:
+                clock_observation["monitor"] = observer.finish()
+            except BaseException as error:
+                clock_observation["monitor"] = {
+                    "status": "inconclusive", "allowed": False,
+                    "raw_samples": list(observer.samples),
+                    "errors": [f"observer finish: {type(error).__name__}: {error}"],
+                }
+                if not isinstance(error, Exception):
+                    log_clock_failure(clock_observation)
+                    raise
+        if failed and clock_observation is not None:
+            log_clock_failure(clock_observation)
 
 
 def latency_ping_start(namespace, address, args, root, processes, log_handles):
@@ -757,6 +827,8 @@ def run(args):
                 "--pacing-timer option. Omit this control or select a version "
                 "that supports it."
             )
+    preflight = clock_preflight(environment)
+    clock_observation = {"preflight": preflight, "control_cpu": clock_control_cpu(args)}
     token = uuid.uuid4().hex[:8]
     namespaces = [f"tinc-{token}-a", f"tinc-{token}-b"]
     interfaces = [f"ta{token}", f"tb{token}"]
@@ -1045,6 +1117,7 @@ def run(args):
                 processes,
                 affinity[2] if affinity else None,
                 udp_observation,
+                clock_observation=clock_observation,
             )
             wall = time.monotonic() - start
             cpu = cpu_seconds(daemons) - before
@@ -1201,8 +1274,9 @@ def run(args):
                 "scheduler_counter_window": "snapshots bracket the full client command including omit; runtime/wait are ns, context switches/migrations are counts",
                 "iperf": iperf,
             }
-            print(json.dumps(result, sort_keys=True))
-        except Exception:
+            publish_clocked_result(result, clock_observation)
+        except BaseException:
+            log_clock_failure(clock_observation)
             for directory in directories:
                 log = directory / "daemon.log"
                 if log.exists():

@@ -39,6 +39,8 @@ int addressfamily = AF_UNSPEC;
 int maxtimeout = 900;
 int seconds_till_retry = 5;
 int udp_rcvbuf = 1024 * 1024;
+bool udp_adaptive_requested;
+bool udp_adaptive_device_ready;
 int udp_sndbuf = 1024 * 1024;
 bool udp_rcvbuf_warnings;
 bool udp_sndbuf_warnings;

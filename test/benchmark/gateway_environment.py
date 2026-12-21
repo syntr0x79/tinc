@@ -2,6 +2,9 @@
 """Check gateway path proof and cancellation without a network workload."""
 
 import importlib.util
+import contextlib
+import io
+import json
 import os
 from pathlib import Path
 import signal
@@ -28,6 +31,98 @@ def response(returncode=0, stdout="", stderr=""):
 
 
 class GatewayPathTests(unittest.TestCase):
+    def test_mixed_load_requires_paced_udp_and_unlimited_tcp(self):
+        base = ["--tinc", "/unused/tinc", "--tincd", "/unused/tincd"]
+        self.assertIsNone(benchmark.parse_args(base).background_udp_bandwidth)
+        for ipv6 in ([], ["--ipv6"]):
+            args = benchmark.parse_args(base + ipv6 + ["--background-udp-bandwidth", "100M"])
+            self.assertEqual(args.background_udp_bandwidth, "100M")
+            self.assertFalse(args.udp)
+        invalid = (
+            ["--udp"], ["--bandwidth", "1G"], ["--mtu", "1200"],
+            ["--external-mtu", "1200"],
+        )
+        for flags in invalid:
+            with self.subTest(flags=flags), contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit):
+                    benchmark.parse_args(base + ["--background-udp-bandwidth", "100M"] + flags)
+        for rate in ("0", "0M", "-1M", "inf", "nan", "100M/10", "junk"):
+            with self.subTest(rate=rate), contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit):
+                    benchmark.parse_args(base + ["--background-udp-bandwidth=" + rate])
+
+    def test_auxiliary_commands_are_opposite_direction_and_tracked_before_readiness(self):
+        for reverse, interrupted in ((False, False), (True, False), (False, True)):
+            server, client = Mock(), Mock()
+            processes, logs = [], []
+            def ready(namespace, udp, children):
+                self.assertEqual(namespace, "lab-external")
+                self.assertTrue(all(child in processes for child in children))
+                if udp and interrupted:
+                    raise SystemExit(128 + signal.SIGTERM)
+                return {"ready": True}
+            with self.subTest(reverse=reverse, interrupted=interrupted), tempfile.TemporaryDirectory() as temporary:
+                args = SimpleNamespace(ipv6=True, reverse=reverse, seconds=8, background_udp_bandwidth="100M")
+                try:
+                    with patch.object(benchmark.subprocess, "Popen", side_effect=[server, client]) as spawn, patch.object(
+                        benchmark, "wait_background_socket", side_effect=ready
+                    ), patch.object(benchmark, "process_scheduler", return_value={}):
+                        if interrupted:
+                            with self.assertRaises(SystemExit):
+                                benchmark.start_background_udp(
+                                    args, ["lab-client", "lab-gateway", "lab-external"], "fd42:18::2",
+                                    None, Path(temporary), processes, logs)
+                        else:
+                            benchmark.start_background_udp(
+                                args, ["lab-client", "lab-gateway", "lab-external"], "fd42:18::2",
+                                None, Path(temporary), processes, logs)
+                        server_args, client_args = [item.args[0] for item in spawn.call_args_list]
+                        self.assertEqual(server_args[:5], ["ip", "netns", "exec", "lab-external", "iperf3"])
+                        self.assertEqual(client_args[:5], ["ip", "netns", "exec", "lab-client", "iperf3"])
+                        self.assertEqual(server_args[server_args.index("-p") + 1], "15202")
+                        self.assertEqual(client_args[client_args.index("-p") + 1], "15202")
+                        self.assertEqual("-R" in client_args, not reverse)
+                        self.assertEqual(client_args[client_args.index("-t") + 1], "13")
+                        self.assertEqual(processes, [server, client])
+                finally:
+                    for log in logs:
+                        log.close()
+
+    def test_auxiliary_result_checks_nat_and_retains_receiver_intervals(self):
+        for main_reverse in (False, True):
+            output = {
+                "end": {"sum_received": {"bytes": 1200}},
+                "intervals": [{"receiver": "client"}],
+                "server_output_json": {
+                    "start": {"connected": [{"remote_host": "198.18.0.1"}]},
+                    "intervals": [{"receiver": "external"}],
+                },
+            }
+            with self.subTest(main_reverse=main_reverse), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                (root / "out").write_text(json.dumps(output))
+                (root / "err").write_text("")
+                process = Mock(returncode=0)
+                background = {
+                    "process": process, "active_after_main": True,
+                    "command_start": {"monotonic_seconds": 100, "epoch_seconds": 1000},
+                    "stdout_path": root / "out", "stderr_path": root / "err",
+                    "command": ["unused"], "server_command": ["unused"],
+                    "socket_ready": {}, "scheduler_at_start": {},
+                }
+                args = SimpleNamespace(reverse=main_reverse, seconds=8, background_udp_bandwidth="100M")
+                with patch.object(benchmark.time, "monotonic", return_value=112):
+                    result = benchmark.finish_background_udp(background, args, "198.18.0.1", {}, {})
+                process.wait.assert_called_once_with(timeout=16)
+                self.assertEqual(result["direction"], "forward" if main_reverse else "reverse")
+                self.assertEqual(result["receiver_intervals"], [{"receiver": "external" if main_reverse else "client"}])
+                self.assertEqual(result["iperf"], output)
+                with self.assertRaisesRegex(RuntimeError, "routing/NAT"):
+                    benchmark.finish_background_udp(background, args, "10.253.0.1", {}, {})
+                background["active_after_main"] = False
+                with self.assertRaisesRegex(RuntimeError, "ended before"):
+                    benchmark.finish_background_udp(background, args, "198.18.0.1", {}, {})
+
     def test_default_and_split_daemon_paths_before_namespace_setup(self):
         for gateway in (None, "/unused/gateway-tincd"):
             args = SimpleNamespace(
@@ -36,6 +131,8 @@ class GatewayPathTests(unittest.TestCase):
                 udp=False, bandwidth="0",
             )
             with self.subTest(gateway=gateway), patch.object(
+                sys.modules["tun_benchmark"].clock_guard, "calibrate", return_value={"status": "pass", "allowed": True}
+            ), patch.object(
                 benchmark.sys, "platform", "linux"
             ), patch.object(
                 benchmark.os, "geteuid", return_value=0, create=True

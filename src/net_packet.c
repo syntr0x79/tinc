@@ -54,6 +54,7 @@
 #endif
 #ifdef HAVE_LINUX
 #include "linux/udp_gro.h"
+#include "linux/udp_adaptive.h"
 #endif
 #include "netutl.h"
 #include "protocol.h"
@@ -84,11 +85,12 @@ static void *lz4_state = NULL;
 
 static void send_udppacket(node_t *, vpn_packet_t *);
 static void try_udp(node_t *);
+static void udp_keepalive_schedule(node_t *);
 
 unsigned replaywin = 32;
 bool localdiscovery = true;
 bool udp_discovery = true;
-int udp_discovery_keepalive_interval = 10;
+int udp_discovery_keepalive_interval = 6;
 int udp_discovery_interval = 2;
 int udp_discovery_timeout = 30;
 
@@ -213,6 +215,10 @@ static void udp_probe_h(node_t *n, vpn_packet_t *packet, length_t len) {
 			add_recent_address(n->address_cache, &n->connection->edge->address);
 		}
 	}
+
+	/* A temporary key transition can have left the maintenance timer idle
+	 * while this already confirmed path stayed up. */
+	udp_keepalive_schedule(n);
 
 	// Reset the UDP ping timer.
 
@@ -407,6 +413,11 @@ static void receive_packet(node_t *n, vpn_packet_t *packet) {
 
 	n->in_packets++;
 	n->in_bytes += packet->len;
+#ifdef HAVE_LINUX
+	if(udp_adaptive_active) {
+		udp_adaptive_inbound(n, packet);
+	}
+#endif
 
 	route(n, packet);
 }
@@ -1131,6 +1142,7 @@ bool receive_sptps_record(void *handle, uint8_t type, const void *data, uint16_t
 			}
 		}
 
+		udp_keepalive_schedule(from);
 		return true;
 	}
 
@@ -1312,6 +1324,108 @@ static void try_udp(node_t *n) {
 			n->status.send_locally = false;
 		}
 	}
+}
+
+/* Established direct data paths also exist between nodes without a direct
+ * metadata connection. Maintain them independently of metadata PING gating. */
+static timeout_t udp_keepalive_timer;
+static bool udp_keepalive_running;
+
+static bool udp_keepalive_eligible(const node_t *n) {
+	if(!udp_discovery || udp_discovery_keepalive_interval < 1 || !myself || n == myself ||
+	                !n->status.reachable || !n->status.udp_confirmed || !n->status.validkey ||
+	                (n->address.sa.sa_family != AF_INET && n->address.sa.sa_family != AF_INET6) ||
+	                ((myself->options | n->options) & OPTION_TCPONLY) ||
+	                (((myself->options | n->options) & OPTION_INDIRECT) && !(n->connection && n->connection->edge)) ||
+	                (n->status.sptps && !n->sptps.outstate)) {
+		return false;
+	}
+
+	node_t *via = n->via == myself ? n->nexthop : n->via;
+	return via == n;
+}
+
+static struct timeval udp_keepalive_due(const node_t *n) {
+	struct timeval deadline;
+	const struct timeval interval = {udp_discovery_keepalive_interval, 0};
+	timeradd(&n->udp_ping_sent, &interval, &deadline);
+	return deadline;
+}
+
+static void udp_keepalive_handler(void *data);
+
+static void udp_keepalive_arm(const struct timeval *deadline) {
+	struct timeval delay;
+	timersub(deadline, &now, &delay);
+
+	if(delay.tv_sec < 0) {
+		delay = (struct timeval) {0, 0};
+	}
+
+	timeout_add(&udp_keepalive_timer, udp_keepalive_handler, NULL, &delay);
+}
+
+static void udp_keepalive_schedule(node_t *n) {
+	if(!udp_keepalive_running || !udp_keepalive_eligible(n)) {
+		return;
+	}
+
+	struct timeval deadline = udp_keepalive_due(n);
+
+	if(!udp_keepalive_timer.cb || timercmp(&deadline, &udp_keepalive_timer.tv, <)) {
+		udp_keepalive_arm(&deadline);
+	}
+}
+
+static void udp_keepalive_handler(void *data) {
+	(void)data;
+	timeout_del(&udp_keepalive_timer);
+
+	if(!udp_keepalive_running) {
+		return;
+	}
+
+	struct timeval earliest = {0, 0};
+	bool have_deadline = false;
+
+	for splay_each(node_t, n, &node_tree) {
+		if(!udp_keepalive_eligible(n)) {
+			continue;
+		}
+
+		struct timeval deadline = udp_keepalive_due(n);
+
+		if(timercmp(&deadline, &now, <=)) {
+			try_udp(n);
+			deadline = udp_keepalive_due(n);
+		}
+
+		if(!have_deadline || timercmp(&deadline, &earliest, <)) {
+			earliest = deadline;
+			have_deadline = true;
+		}
+	}
+
+	if(have_deadline) {
+		udp_keepalive_arm(&earliest);
+	}
+}
+
+void udp_keepalive_refresh(void) {
+	if(udp_keepalive_running) {
+		timeout_del(&udp_keepalive_timer);
+		timeout_add(&udp_keepalive_timer, udp_keepalive_handler, NULL, &(struct timeval) {0, 0});
+	}
+}
+
+void udp_keepalive_start(void) {
+	udp_keepalive_running = true;
+	udp_keepalive_refresh();
+}
+
+void udp_keepalive_stop(void) {
+	udp_keepalive_running = false;
+	timeout_del(&udp_keepalive_timer);
 }
 
 static length_t choose_initial_maxmtu(node_t *n) {
@@ -1883,6 +1997,11 @@ skip_harder:
 		/* If we're not the final recipient, relay the packet. */
 
 		if(to != myself) {
+#ifdef HAVE_LINUX
+			if(udp_adaptive_active) {
+				udp_adaptive_opaque();
+			}
+#endif
 			send_sptps_data(to, from, 0, DATA(pkt), pkt->len);
 			try_tx(to, true);
 			return;
@@ -1892,7 +2011,26 @@ skip_harder:
 		from = n;
 	}
 
-	if(!receive_udppacket(from, pkt)) {
+#ifdef HAVE_LINUX
+	bool adaptive = udp_adaptive_active;
+	const node_t *previous_auth = NULL;
+	if(adaptive) {
+		bool authenticated = from->status.sptps;
+#ifndef DISABLE_LEGACY
+		if(!authenticated) {
+			authenticated = digest_active(from->indigest);
+		}
+#endif
+		previous_auth = udp_adaptive_record_begin(authenticated ? from : NULL);
+	}
+#endif
+	bool received = receive_udppacket(from, pkt);
+#ifdef HAVE_LINUX
+	if(adaptive) {
+		udp_adaptive_record_end(previous_auth);
+	}
+#endif
+	if(!received) {
 		return;
 	}
 
@@ -2032,6 +2170,11 @@ static void handle_device_data_impl(void *data, int flags) {
 		errors = 0;
 		myself->in_packets++;
 		myself->in_bytes += packet.len;
+#ifdef HAVE_LINUX
+		if(udp_adaptive_active) {
+			udp_adaptive_outbound(&packet);
+		}
+#endif
 		route(myself, &packet);
 
 		/* A callback can disable the device or invalidate event watchers. */
@@ -2042,6 +2185,13 @@ static void handle_device_data_impl(void *data, int flags) {
 }
 
 void handle_incoming_vpn_data(void *data, int flags) {
+#ifdef HAVE_LINUX
+	bool adaptive = udp_adaptive_active;
+	udp_adaptive_context_t context;
+	if(adaptive) {
+		udp_adaptive_begin(&context, data, false);
+	}
+#endif
 #if defined(HAVE_SENDMMSG) && UDP_BATCH_SIZE > 1
 	udp_queue_begin(udp_batch_error);
 #endif
@@ -2049,14 +2199,31 @@ void handle_incoming_vpn_data(void *data, int flags) {
 #if defined(HAVE_SENDMMSG) && UDP_BATCH_SIZE > 1
 	udp_queue_end();
 #endif
+#ifdef HAVE_LINUX
+	if(adaptive) {
+		udp_adaptive_end(&context);
+	}
+#endif
 }
 
 void handle_device_data(void *data, int flags) {
+#ifdef HAVE_LINUX
+	bool adaptive = udp_adaptive_active;
+	udp_adaptive_context_t context;
+	if(adaptive) {
+		udp_adaptive_begin(&context, NULL, true);
+	}
+#endif
 #if defined(HAVE_SENDMMSG) && UDP_BATCH_SIZE > 1
 	udp_queue_begin(udp_batch_error);
 #endif
 	handle_device_data_impl(data, flags);
 #if defined(HAVE_SENDMMSG) && UDP_BATCH_SIZE > 1
 	udp_queue_end();
+#endif
+#ifdef HAVE_LINUX
+	if(adaptive) {
+		udp_adaptive_end(&context);
+	}
 #endif
 }

@@ -5,6 +5,12 @@ reachable TCP **and** UDP port; the client may be behind NAT. It does not change
 the default Internet route or install NAT/firewall rules. Choose a VPN subnet
 that does not overlap either machine's existing networks.
 
+For nodes that should share one Ethernet segment, including ARP and IPv6 neighbor
+discovery, use the [flat TAP/switch mesh profile](LINUX_MESH.md).
+
+Established direct UDP paths use [six-second authenticated keepalives](UDP_KEEPALIVE.md)
+to preserve idle NAT mappings, including peers without a direct TCP control edge.
+
 ## Compile on both machines
 
 For Debian/Ubuntu (equivalent development packages work on other distributions):
@@ -31,6 +37,17 @@ NAPI with a 20-microsecond GRO flush interval. It verifies the kernel setting an
 falls back to ordinary TUN if the optimization cannot be configured safely.
 Existing interfaces retain the ordinary attachment path; their GRO timeout is
 not changed. Set `IffNapi = no` to disable this optional TUN profile.
+
+On a successfully created fresh NAPI TUN, the reader queue is set to at least
+4096 packets, preserving a larger system default. This also applies with UDP
+adaptation disabled. TAP and existing interfaces retain their ordinary path.
+
+`UDPAdaptiveBuffer = yes` is an experimental, disabled-by-default option for
+this fresh NAPI TUN profile. With no explicit `UDPRcvBuf`, it grows the receive
+allowance for UDP and restores the previous limit for detected bulk TCP. It
+requires the daemon's existing `CAP_NET_ADMIN` capability; it does not retain
+or acquire privileges. See [UDP_LOAD_LOSS.md](UDP_LOAD_LOSS.md) for measured
+results, privilege-failure behavior, mixed-traffic and startup limitations.
 
 On the same fresh interface, the profile also attempts Linux `fq` pacing with
 six queue entries per flow and scheduler `limit=8`, without a bandwidth ceiling. An existing
@@ -106,7 +123,7 @@ From the client:
 ```sh
 ping 10.77.0.1
 sudo /usr/local/sbin/tinc -n qvpn dump nodes
-sudo /usr/local/sbin/tinc -n qvpn dump traffic
+sudo /usr/local/sbin/tinc -n qvpn dump connections
 ```
 
 The `tinc-up` hooks configure interface `tinc0` automatically. Stop a daemon with

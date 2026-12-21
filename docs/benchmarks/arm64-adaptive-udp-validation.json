@@ -1,0 +1,1898 @@
+{
+  "accepted": true,
+  "artifact_coverage": {
+    "activation": {
+      "file_refs": 8,
+      "reason": "Positive inheritedLISTEN_FDS1/FD3 v2 actualPASS independentlyaudited on measured e088/eb13; samePID/inode/exe, one-way receivedUDP2→16MiB, unchanged actualsendbuffer, allchildrenexit0/noNS/privateconfigremoved. V0 PIDparserfailure retained asfailure, notPASS.",
+      "status": "complete"
+    },
+    "argv_config": {
+      "file_refs": 3,
+      "reason": "157common command argv/91options/config comparison; new targets separately recorded.",
+      "status": "complete"
+    },
+    "clock_readiness_attempts": {
+      "file_refs": 3,
+      "reason": "All retainedreadinessattempts andsettledchecks. Priorclockfailures not relabeled; no directhost/guestwall epochcomparison.",
+      "status": "complete"
+    },
+    "final64_dataset_and_components": {
+      "file_refs": 36,
+      "reason": "Complete64methodology/performanceevidence. All originalmixed8 plus fixednew24 included. Sourcecomponent clock/power/controller/nativeproofs remain separate; rawstderr retained.",
+      "status": "complete"
+    },
+    "final_lifecycle": {
+      "file_refs": 5,
+      "reason": "Original clockcapability/dropin/service/SSH/mountconditions recordedrestored before stopping and deleting onlytheownedtaskVM. All12deletionchecksPASS; no performance or currentVM claim is inferred from the historicalstatic567d archive.",
+      "status": "complete"
+    },
+    "guard_smoke": {
+      "file_refs": 6,
+      "reason": "Current G2 benchmark guard tests and guarded smoke evidence; no performance acceptance.",
+      "status": "complete"
+    },
+    "historical_ac40_failed_guard": {
+      "file_refs": 40,
+      "reason": "Completecoverage of historicalAC40, methodologyvalid but mixedforward senderRTTguardfailed. Originalfailure retained; not rewritten asAC64success.",
+      "status": "complete"
+    },
+    "historical_factor16": {
+      "file_refs": 22,
+      "reason": "Complete descriptive same-e088 factor16; not pooled intoAC64 and not a Cfix or productionacceptance.",
+      "status": "complete"
+    },
+    "historical_first_ac_clock_failure": {
+      "file_refs": 27,
+      "reason": "FirstACattempt clockinvalid beforecompleted4; failedpartialstdout/stderr andtimingproofs retained, nevertreatedasperformancePASS.",
+      "status": "complete"
+    },
+    "historical_r2_ac_control": {
+      "file_refs": 16,
+      "reason": "Completed4same-binaryACcapacitycontrol, separatefromnatural64 andnotbatterysolecauseproof.",
+      "status": "complete"
+    },
+    "historical_rejected_static567d_archive": {
+      "file_refs": 3,
+      "reason": "Historicalstatic567d40rejected checkpoint only, source228revert recordedthen. GZ linkedthroughmetadata, neverembeddedbinary. Independentsecretpatternaudit limits retained.",
+      "status": "complete"
+    },
+    "historical_small_screen": {
+      "file_refs": 15,
+      "reason": "Complete16smalln screening evidence, not statisticalsignificance or fullacceptance.",
+      "status": "complete"
+    },
+    "historical_stopped_battery_udp16": {
+      "file_refs": 23,
+      "reason": "Completeevidencecoverage for stoppedoldUDP16; laterTCP/mixed24not_run. Failed/outlierraw andcleanup retained; batteryendstate is not solecauseproof.",
+      "status": "complete"
+    },
+    "independent_review": {
+      "file_refs": 13,
+      "reason": "Source/correctness and static packer reviews only; final natural-performance/content archive audits pending.",
+      "status": "complete"
+    },
+    "native_policy": {
+      "file_refs": 3,
+      "reason": "G3 functional/startup gates passed with documented unit-only degraded/unrestored failure matrix and startup clock limits.",
+      "status": "complete"
+    },
+    "release_build": {
+      "file_refs": 5,
+      "reason": "G1 independently reviewed native release build; exports/logs retained separately.",
+      "status": "complete"
+    },
+    "release_tests": {
+      "file_refs": 6,
+      "reason": "G2 release78OK+2expected, no skips; source gates do not establish performance.",
+      "status": "complete"
+    },
+    "sanitizer_build": {
+      "file_refs": 3,
+      "reason": "G1 independently reviewed sanitizer build.",
+      "status": "complete"
+    },
+    "sanitizer_tests": {
+      "file_refs": 4,
+      "reason": "G2 sanitizer46OK+2expected, leak detection enabled.",
+      "status": "complete"
+    },
+    "superseded_v1_preparation": {
+      "file_refs": 8,
+      "reason": "Namedv1extension preparations NOTEXECUTED; runtimeplans/binaries/helpers unchanged forv2. Case-labelv0power metadata also retained aspreparationhistory.",
+      "status": "complete"
+    }
+  },
+  "decision": {
+    "accepted": true,
+    "artifacts": {
+      "activation": {
+        "files": [
+          {
+            "path": "listen-fds-adaptive-positive/result-v2.json",
+            "sha256": "06b316c088060f4a4662b17b2c9aaac9f0db17977cd6b41847faf13c6b404e2d"
+          },
+          {
+            "path": "listen-fds-adaptive-positive/execution-frozen-v2.json",
+            "sha256": "be143c10c708a85783644f4034457eb6ccc68a75d4a82c7de6182db1d1330aa9"
+          },
+          {
+            "path": "listen-fds-adaptive-positive/run_inherited_fd3_v2.py",
+            "sha256": "3daa8e82b1420127d13bcd518cec49e80c6b9133f933f2bd518cbb20a39a272e"
+          },
+          {
+            "path": "listen-fds-adaptive-positive/launch_inherited_fd3.py",
+            "sha256": "5a050abf0faf137b6e6e7238a8d73fd90427cfca4891cf555c5959096e2c2e7a"
+          },
+          {
+            "path": "listen-fds-adaptive-positive/result.json",
+            "sha256": "80c72106a3b410ac0fb4953d65e2236aa74acd3fa3fe5eb51a768d639cad49a4"
+          },
+          {
+            "path": "listen-fds-adaptive-positive/independent-native-audit.json",
+            "sha256": "3c1f308d80d68298944ef70cfb9d089fc9ef36085070e978ef167d9294948b07"
+          },
+          {
+            "path": "adaptive-final-native-evidence-index.json",
+            "sha256": "060bde019ee47178f68c7aae6ca08f5fc9371117773b32d7079c775d158f487c"
+          },
+          {
+            "path": "adaptive-final-native-postflight.json",
+            "sha256": "faf001c63aa0add2f8eec6c21850e8f01b883fcd7818b04dac0a1aad37b6fd75"
+          }
+        ],
+        "reason": "Positive inheritedLISTEN_FDS1/FD3 v2 actualPASS independentlyaudited on measured e088/eb13; samePID/inode/exe, one-way receivedUDP2→16MiB, unchanged actualsendbuffer, allchildrenexit0/noNS/privateconfigremoved. V0 PIDparserfailure retained asfailure, notPASS.",
+        "status": "complete",
+        "text_trees": [
+          {
+            "required_files": [
+              "result-v2.json",
+              "execution-frozen-v2.json",
+              "run_inherited_fd3_v2.py",
+              "launch_inherited_fd3.py",
+              "runner-v2.patch"
+            ],
+            "root": "listen-fds-adaptive-positive"
+          }
+        ]
+      },
+      "argv_config": {
+        "files": [
+          {
+            "path": "adaptive-buffer-build-equivalence.json",
+            "sha256": "e6adc9e6d970a0e2b7c6c8b2ff83988d3b8a687ba3f8b9d0deab1e403272ede8"
+          },
+          {
+            "path": "adaptive-buffer-export-manifest.json",
+            "sha256": "7aee6cf29db8937d00cc1307e7805e417ed8701c69c698d6adfebed8876bff99"
+          },
+          {
+            "path": "adaptive-buffer-sanitize-export-manifest.json",
+            "sha256": "1525fd4fb71db00219eb2a117014c7cf4b7056d4895ab453549b8086b62fdcac"
+          }
+        ],
+        "reason": "157common command argv/91options/config comparison; new targets separately recorded.",
+        "status": "complete",
+        "text_trees": [
+          {
+            "required_files": [
+              "actual-compile-link-argv.json",
+              "compile_commands.json",
+              "build.ninja",
+              "ninja-commands.txt",
+              "provenance.json",
+              "src/include/config.h",
+              "meson-info/intro-buildoptions.json",
+              "meson-info/intro-compilers.json",
+              "meson-info/intro-targets.json"
+            ],
+            "root": "baseline-export"
+          },
+          {
+            "required_files": [
+              "actual-compile-link-argv.json",
+              "compile_commands.json",
+              "build.ninja",
+              "ninja-commands.txt",
+              "provenance.json",
+              "src/include/config.h",
+              "meson-info/intro-buildoptions.json",
+              "meson-info/intro-compilers.json",
+              "meson-info/intro-targets.json"
+            ],
+            "root": "adaptive-buffer-export"
+          },
+          {
+            "required_files": [
+              "actual-compile-link-argv.json",
+              "compile_commands.json",
+              "build.ninja",
+              "ninja-commands.txt",
+              "provenance.json",
+              "src/include/config.h",
+              "meson-info/intro-buildoptions.json",
+              "meson-info/intro-compilers.json",
+              "meson-info/intro-targets.json"
+            ],
+            "root": "adaptive-buffer-sanitize-export"
+          }
+        ]
+      },
+      "clock_readiness_attempts": {
+        "files": [
+          {
+            "path": "adaptive-final-extra-artifacts.pending.json",
+            "sha256": "7ca0d0295446c3a4dddfb7c8c927df46ab289af1fde6023d8d36434bc712bed2"
+          },
+          {
+            "path": "adaptive-buffer-ac-settled-readiness-independent-audit-v2.json",
+            "sha256": "1163908c9e28d7f084f3a694e4e732a7ef8afe2d01a39407fe95c48059c9b28a"
+          },
+          {
+            "path": "adaptive-buffer-ac-settled-readiness-independent-audit.json",
+            "sha256": "04aa127080f3a3921b4840cad7df17d97670ae0a9282e74c8d9af7d1d8381229"
+          }
+        ],
+        "reason": "All retainedreadinessattempts andsettledchecks. Priorclockfailures not relabeled; no directhost/guestwall epochcomparison.",
+        "status": "complete",
+        "text_trees": [
+          {
+            "required_files": [],
+            "root": "host-capacity-ac-clock-readiness"
+          },
+          {
+            "required_files": [],
+            "root": "host-capacity-ac-clock-readiness-r2"
+          },
+          {
+            "required_files": [],
+            "root": "host-capacity-ac-clock-readiness-settled"
+          }
+        ]
+      },
+      "final64_dataset_and_components": {
+        "files": [
+          {
+            "path": "adaptive-mixed-extension-frozen-v2.json",
+            "sha256": "e8855a49a65b0572b175e4cac91d793d92e42fd17ff49f1be29a4b53d13476f5"
+          },
+          {
+            "path": "adaptive-mixed-extension-pool-map.json",
+            "sha256": "8a6e89c40ec21530c75a336bf4b1c70079338ad56eaa06f76c8c3f11c3d0d39c"
+          },
+          {
+            "path": "adaptive-mixed-extension-pool-plan.json",
+            "sha256": "12728df41e4b37eb47bacf56f4924498bdac8a0d574c183848167d3be19a8724"
+          },
+          {
+            "path": "adaptive-mixed-extension-independent-prestart-review-v2.json",
+            "sha256": "dea7c85f52f7c8da0ccc6d613a277eeee81169470ceb500d2d38707d7e56b91e"
+          },
+          {
+            "path": "host-capacity-ac-mixed-extension-witness-plan.json",
+            "sha256": "37cf824bad3901d8cfcf84a6a98f2bb23f890ed2136374eb5f571f4f6111f515"
+          },
+          {
+            "path": "host-capacity-ac-mixed-extension-witness-summary.json",
+            "sha256": "099af8176c8f59b7331be2f668537126319e60a7064767b44116e0a999344512"
+          },
+          {
+            "path": "adaptive-final-extra-artifacts64.pending.json",
+            "sha256": "666350a48f692cff26ef37020b9e3c58843953fcd53bd3b6d217386f3dd018d1"
+          },
+          {
+            "path": "adaptive-mixed-extension-a-clock-ready.json",
+            "sha256": "bf1688e3bbc706499667d23f91020efab6ab4d57a76ebd9107dbc8848246e17c"
+          },
+          {
+            "path": "adaptive-mixed-extension-a-clock.json",
+            "sha256": "2914aabc5b0527fc61fe5de8a019ea5d98f5fb8c2187a98e45db9854e522b17f"
+          },
+          {
+            "path": "adaptive-mixed-extension-a-clock.log",
+            "sha256": "d55d8f6bdf4a7e709427699e80763b0ecdd77be8165f6d32bd11befb3a3e6e3e"
+          },
+          {
+            "path": "adaptive-mixed-extension-a-controller.json",
+            "sha256": "27998e3e74b5ef5988ef13f84e1b9859e958ee7affb9dead55f7b38d4cbbc095"
+          },
+          {
+            "path": "adaptive-mixed-extension-a-controller.patch",
+            "sha256": "322487c25028a8c264105f69d60ea432eafe564c2f3de2f6eb752ec8a5d79372"
+          },
+          {
+            "path": "adaptive-mixed-extension-a-driver.log",
+            "sha256": "ca2f139d1eb6c429ff06633588f7a2b2756e7441edcd38146fc14a7dee301543"
+          },
+          {
+            "path": "adaptive-mixed-extension-a-independent-methodology-audit.json",
+            "sha256": "70fc727fc36da67532e307b699403b9982f2cd9eeae2b7f4c82e0e6f72f42d0a"
+          },
+          {
+            "path": "adaptive-mixed-extension-a-native-postflight.json",
+            "sha256": "cc0f6f4578e652173af8ff73c6bddd39b4265a9617d78c0909ed41c7598a5452"
+          },
+          {
+            "path": "adaptive-mixed-extension-a-sysctl-during.json",
+            "sha256": "93a39d2884cd209374e570cc17446ea460024fb736cb369279b500878ec78836"
+          },
+          {
+            "path": "adaptive-mixed-extension-a-sysctl-original.json",
+            "sha256": "7162e0f15afb8b1850e908fc2295694c00a553aa7d37399e2b6a9738794e408d"
+          },
+          {
+            "path": "adaptive-mixed-extension-b-clock-ready.json",
+            "sha256": "5a8364c2ae19c5b1ea0bc30fc0a2cd1c8a41f245e6fbcbb0ddf835bfc9fd3d70"
+          },
+          {
+            "path": "adaptive-mixed-extension-b-clock.json",
+            "sha256": "73b3c5e68dbed15c6dc0a6d64a65858d2f8b3db5a7cba0dc8fdb46af659acae6"
+          },
+          {
+            "path": "adaptive-mixed-extension-b-clock.log",
+            "sha256": "82d75b623048f712868b75d4760532c934688fd443860546fd98fbd9538cc7f4"
+          },
+          {
+            "path": "adaptive-mixed-extension-b-controller.json",
+            "sha256": "8f1e05ac22688fd8cdb0eb26f70cff4e9727654ddebbb4f512a175cd31fd554f"
+          },
+          {
+            "path": "adaptive-mixed-extension-b-controller.patch",
+            "sha256": "47ac6d6cad1fb97f0efa8950ba0806119e7ea6d8c2d2eccf3f2d8f5cef8c5751"
+          },
+          {
+            "path": "adaptive-mixed-extension-b-driver.log",
+            "sha256": "d97062d6b6a230afd87f4d7b411a054a3bc82fffbe7c69b67a279d4d05d1f031"
+          },
+          {
+            "path": "adaptive-mixed-extension-b-independent-methodology-audit.json",
+            "sha256": "5fbe5ec1526c60d76e579e19aea7486e7125e0283c41dc93cde2fe8b1a6fdfb8"
+          },
+          {
+            "path": "adaptive-mixed-extension-b-native-postflight.json",
+            "sha256": "33058687681e04661d48f50bed3a598dc1c844f30a2ab401ef5e2119b437aa74"
+          },
+          {
+            "path": "adaptive-mixed-extension-b-sysctl-during.json",
+            "sha256": "93a39d2884cd209374e570cc17446ea460024fb736cb369279b500878ec78836"
+          },
+          {
+            "path": "adaptive-mixed-extension-b-sysctl-original.json",
+            "sha256": "7162e0f15afb8b1850e908fc2295694c00a553aa7d37399e2b6a9738794e408d"
+          },
+          {
+            "path": "adaptive-validation-ac64-auxiliary-attribution.json",
+            "sha256": "183491aad8ce422c59e51b46e12f64e1408f1dd93d6bbe355a6095a7c0eefe04"
+          },
+          {
+            "path": "adaptive-validation-ac64-auxiliary-socket-addendum.json",
+            "sha256": "2ede4639729ece90225f5963a4fdb621147fe000ab008c5ae0c5a2d8f4500213"
+          },
+          {
+            "path": "adaptive-validation-ac64-frozen-v2.json",
+            "sha256": "97b71ae52d316ca833d0ddbb1d020c4457196472d29db4d1771c7fc45b450770"
+          },
+          {
+            "path": "adaptive-validation-ac64-frozen.json",
+            "sha256": "d6c3d4fd72de7886ff75e087367e21f551c718a3b56bc2347522c81e1315c3c2"
+          },
+          {
+            "path": "adaptive-validation-ac64-independent-final-audit.json",
+            "sha256": "7103ac6433d76b377eb730bd52592dd3b2cb785fc164d9a04aaa043ce53eee36"
+          },
+          {
+            "path": "adaptive-validation-ac64-independent-summary.json",
+            "sha256": "a15c76568762a585055cb111de31839d3884859812ea8fbc5d399712c3a8d591"
+          },
+          {
+            "path": "adaptive-validation-ac64-root-performance-guards.json",
+            "sha256": "e1f6712ef94e354bbc83700a3226c4a5b846faf308c7ff900fbffa52572fb0da"
+          },
+          {
+            "path": "adaptive-validation-ac64-spec-v2.json",
+            "sha256": "d00deea94aa4364f3516aa591629938c600f5cfa3e2be705008163829b2235b7"
+          },
+          {
+            "path": "adaptive-validation-ac64-spec.json",
+            "sha256": "6ada07709b9532e91cc5ed2b3498aa8c3441b2bc912a2d52b5a4266b89c001bf"
+          }
+        ],
+        "reason": "Complete64methodology/performanceevidence. All originalmixed8 plus fixednew24 included. Sourcecomponent clock/power/controller/nativeproofs remain separate; rawstderr retained.",
+        "status": "complete",
+        "text_trees": [
+          {
+            "required_files": [
+              "planned.json",
+              "actual.json",
+              "metadata.json",
+              "aggregation-proof.json",
+              "clock-components-index.json"
+            ],
+            "root": "adaptive-mixed-extended-pool"
+          },
+          {
+            "required_files": [
+              "planned.json",
+              "actual.json",
+              "metadata.json"
+            ],
+            "root": "adaptive-mixed-extension-a"
+          },
+          {
+            "required_files": [
+              "planned.json",
+              "actual.json",
+              "metadata.json"
+            ],
+            "root": "adaptive-mixed-extension-b"
+          },
+          {
+            "required_files": [],
+            "root": "adaptive-mixed-extension-a-plan"
+          },
+          {
+            "required_files": [],
+            "root": "adaptive-mixed-extension-b-plan"
+          },
+          {
+            "required_files": [],
+            "root": "host-capacity-ac-mixed-extension-a"
+          },
+          {
+            "required_files": [],
+            "root": "host-capacity-ac-mixed-extension-b"
+          }
+        ]
+      },
+      "final_lifecycle": {
+        "files": [
+          {
+            "path": "final-clock-restore.json",
+            "sha256": "22235c9b302ee9a067d68f63ea7d97feb8b8e3b4b7d1374e19b02e62ba7ad5da"
+          },
+          {
+            "path": "final-restore-ssh-proof.json",
+            "sha256": "c959d4c31b654aab96e1d5fe14e21fa43b88baedbb8c86582d22d50eb5f7dc08"
+          },
+          {
+            "path": "final-native-lifecycle-predelete.json",
+            "sha256": "653047fa6bcd2c495494b5b18603b2d0c7b52e945e8bd315076b930739e5b281"
+          },
+          {
+            "path": "final-vm-cleanup.json",
+            "sha256": "8d29caf44b68e7340bca3c3c7b11e955898a9537d472c4c9f8cf50296d407b53"
+          },
+          {
+            "path": "final-lifecycle-independent-audit.json",
+            "sha256": "a86f23dccfad08530a2d55518b16b6b9ad64593d3e67f72b36c481d9a8593389"
+          }
+        ],
+        "reason": "Original clockcapability/dropin/service/SSH/mountconditions recordedrestored before stopping and deleting onlytheownedtaskVM. All12deletionchecksPASS; no performance or currentVM claim is inferred from the historicalstatic567d archive.",
+        "status": "complete",
+        "text_trees": []
+      },
+      "guard_smoke": {
+        "files": [
+          {
+            "path": "adaptive-buffer-independent-g2-audit.json",
+            "sha256": "69854a6894b49243b0d7eacfb674bba4f698b77b8ed6574d45d800e428f4557b"
+          },
+          {
+            "path": "adaptive-buffer-smokes-result.json",
+            "sha256": "92619b74df54d823c6f2458047be196dc8d09951cb03cfb50e2bb4061e7c54b0"
+          },
+          {
+            "path": "adaptive-buffer-guarded-tun.json",
+            "sha256": "e9f505be9fef4cf7f68d9321b4b88dcb4ca0a163a20f5d2a276eb4c40036f69d"
+          },
+          {
+            "path": "adaptive-buffer-guarded-tun.stderr",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "path": "adaptive-buffer-guarded-gateway.json",
+            "sha256": "94f87f0f9b5aa57c48fe036d0fd436d428656cbbbfad712274c67fb92ef34f66"
+          },
+          {
+            "path": "adaptive-buffer-guarded-gateway.stderr",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        ],
+        "reason": "Current G2 benchmark guard tests and guarded smoke evidence; no performance acceptance.",
+        "status": "complete",
+        "text_trees": []
+      },
+      "historical_ac40_failed_guard": {
+        "files": [
+          {
+            "path": "adaptive-validation-ac-spec.json",
+            "sha256": "5ce2aba2e42a01db8a1f41b56dfbb101c062a67f32de022aad136a06534848dd"
+          },
+          {
+            "path": "host-capacity-ac-full40-witness-plan.json",
+            "sha256": "b9fb996383501e5b72cff5571a594c581dd9bdec6f3e5dae8c4acba181309834"
+          },
+          {
+            "path": "host-capacity-ac-full40-witness-summary.json",
+            "sha256": "556c6b36764eda885665efdd42b7b6acc472c2557d762ac082833a890506ed0d"
+          },
+          {
+            "path": "adaptive-buffer-ac-full40-frozen.json",
+            "sha256": "03d4936a87411aa09707d904301805b7c05d3f8af3971b65e643a54b50afe1d1"
+          },
+          {
+            "path": "adaptive-buffer-ac-full40-independent-final-audit.json",
+            "sha256": "1cafd26ee2af9f2bff388f8d134f3ee2bcd3eca33b5adeb3a6a275322209fe82"
+          },
+          {
+            "path": "adaptive-buffer-ac-full40-independent-prestart-review.json",
+            "sha256": "60927856a75866aad62f53a0e5035cd5bc10016811ba009eebc660cac77f7925"
+          },
+          {
+            "path": "adaptive-buffer-ac-full40-mixed-auxiliary-attribution.json",
+            "sha256": "5d5d2b80d6d38f2513d175dcc55ab4c55a63363f46173cd15b58e807faaaf44e"
+          },
+          {
+            "path": "adaptive-buffer-ac-full40-mixed-clock-ready.json",
+            "sha256": "ab8705a9886ab70583feaed5e06faed69e267e8638b709c6a0e6fd40eb517f43"
+          },
+          {
+            "path": "adaptive-buffer-ac-full40-mixed-clock.json",
+            "sha256": "69df178e1e82b5058632a9bf9eef19d11a7f6e1609fa43f27be57e0243bd0335"
+          },
+          {
+            "path": "adaptive-buffer-ac-full40-mixed-clock.log",
+            "sha256": "ac1558dee27195204f1c7165719ddc724024c850238bc67ae0b6374c4a60465d"
+          },
+          {
+            "path": "adaptive-buffer-ac-full40-mixed-controller.json",
+            "sha256": "6be3adbc10571b1334a342dcd18da3cc6c3662cce89154b7456590a022c5f8f3"
+          },
+          {
+            "path": "adaptive-buffer-ac-full40-mixed-driver.log",
+            "sha256": "22b9970bab188e97e1828433cfb42c90f1c740b4af65058f1263ef653a94187b"
+          },
+          {
+            "path": "adaptive-buffer-ac-full40-mixed-independent-audit.json",
+            "sha256": "3f74c9ad428cee9e681b9521d161e6662268b7ac09451565ce9d1653ccc6005e"
+          },
+          {
+            "path": "adaptive-buffer-ac-full40-mixed-independent-performance-guards.json",
+            "sha256": "7ad8b13198eba18f92eb31dea14819799e11ed7ce65aed90ccf6263f70d15116"
+          },
+          {
+            "path": "adaptive-buffer-ac-full40-mixed-native-postflight.json",
+            "sha256": "437b9c045cafce1978dfdcc022e2ef39802b8d07108ee8281d637b1bf7617924"
+          },
+          {
+            "path": "adaptive-buffer-ac-full40-mixed-sysctl-during.json",
+            "sha256": "93a39d2884cd209374e570cc17446ea460024fb736cb369279b500878ec78836"
+          },
+          {
+            "path": "adaptive-buffer-ac-full40-mixed-sysctl-original.json",
+            "sha256": "7162e0f15afb8b1850e908fc2295694c00a553aa7d37399e2b6a9738794e408d"
+          },
+          {
+            "path": "adaptive-buffer-ac-full40-performance-guards.json",
+            "sha256": "e9f5beaf2b978a8553118c6bc67b808e1d6bd6118e769f4eaeaa65f2bc1ef0d4"
+          },
+          {
+            "path": "adaptive-buffer-ac-full40-root-performance-guards.json",
+            "sha256": "e9f5beaf2b978a8553118c6bc67b808e1d6bd6118e769f4eaeaa65f2bc1ef0d4"
+          },
+          {
+            "path": "adaptive-buffer-ac-full40-tcp-clock-ready.json",
+            "sha256": "bc7bf7093320929a32892412946c93d57ec99b460ce7eb1a637eed6adcf628f9"
+          },
+          {
+            "path": "adaptive-buffer-ac-full40-tcp-clock.json",
+            "sha256": "f5771edfc20ff314f76012a74cb3593bd5fe860feee4ca1cc14445c2e4535ddf"
+          },
+          {
+            "path": "adaptive-buffer-ac-full40-tcp-clock.log",
+            "sha256": "58401507a49fb8c7181cfe9dc4d453040c3179b59c2f619a0ce19f186a811b66"
+          },
+          {
+            "path": "adaptive-buffer-ac-full40-tcp-controller.json",
+            "sha256": "a2c34fea1be26f7335d702a760f2a3f516de9920ff2bddcc48ff343a57923dee"
+          },
+          {
+            "path": "adaptive-buffer-ac-full40-tcp-driver.log",
+            "sha256": "ed76d0bea52079ea98886e5b1e1eef1a40e8746bea7d4196c4325cc3d5c7a6b0"
+          },
+          {
+            "path": "adaptive-buffer-ac-full40-tcp-independent-audit.json",
+            "sha256": "87ab5ca1e71123d27f3107f95c808f3cbbcc86e1fcaa7e034ed48c8cec0c3604"
+          },
+          {
+            "path": "adaptive-buffer-ac-full40-tcp-native-postflight.json",
+            "sha256": "1146112d2013145941d2743f96cd77d2843b84451f5559bd5211723b04b7e53e"
+          },
+          {
+            "path": "adaptive-buffer-ac-full40-tcp-performance-guards.json",
+            "sha256": "0bd6377d36b7d7350f7de4a09ac492a5efc13f28a880d9cd6ac899c4ad9bcb20"
+          },
+          {
+            "path": "adaptive-buffer-ac-full40-tcp-sysctl-during.json",
+            "sha256": "93a39d2884cd209374e570cc17446ea460024fb736cb369279b500878ec78836"
+          },
+          {
+            "path": "adaptive-buffer-ac-full40-tcp-sysctl-original.json",
+            "sha256": "7162e0f15afb8b1850e908fc2295694c00a553aa7d37399e2b6a9738794e408d"
+          },
+          {
+            "path": "adaptive-buffer-ac-full40-udp-clock-ready.json",
+            "sha256": "8a9fdb55874c80e042699098fa695cda6759c4f3548177950bdf0bb878997270"
+          },
+          {
+            "path": "adaptive-buffer-ac-full40-udp-clock.json",
+            "sha256": "43a8db44ac1141b126f92466e2d2bb7e038122846f4186a0827401be501b0893"
+          },
+          {
+            "path": "adaptive-buffer-ac-full40-udp-clock.log",
+            "sha256": "ab225c413760a3dc6a9d302222ec7f55bb47c5f88a24a319fecff3f029f06b4b"
+          },
+          {
+            "path": "adaptive-buffer-ac-full40-udp-controller.json",
+            "sha256": "917d8d4e6374a231e96663b60b7c5f847f4356094be56fcdac431ce0b097774c"
+          },
+          {
+            "path": "adaptive-buffer-ac-full40-udp-driver.log",
+            "sha256": "bc153ae1a64242ad9fac45e193f36461b1f41b68ee2977b9856686f18bae1b9a"
+          },
+          {
+            "path": "adaptive-buffer-ac-full40-udp-independent-audit-v2.json",
+            "sha256": "ab3d01d5ca68db2bba4247597c35986d9d03eb13b2ea1d78962b583d464746b2"
+          },
+          {
+            "path": "adaptive-buffer-ac-full40-udp-independent-audit.json",
+            "sha256": "f350f60cfd5cb96d2f3cedf1cbc4876b7530e6680fd40042eddf34b03df77891"
+          },
+          {
+            "path": "adaptive-buffer-ac-full40-udp-native-postflight.json",
+            "sha256": "4c36e4bd20f0076df06bb2d14e5252df409b8eaa1435e4a28c6d208aa135b37a"
+          },
+          {
+            "path": "adaptive-buffer-ac-full40-udp-performance-guards.json",
+            "sha256": "32fc3828f6fe9871ce6b047886ffee00f1121a261d0e07b6a9a2d54048184758"
+          },
+          {
+            "path": "adaptive-buffer-ac-full40-udp-sysctl-during.json",
+            "sha256": "93a39d2884cd209374e570cc17446ea460024fb736cb369279b500878ec78836"
+          },
+          {
+            "path": "adaptive-buffer-ac-full40-udp-sysctl-original.json",
+            "sha256": "7162e0f15afb8b1850e908fc2295694c00a553aa7d37399e2b6a9738794e408d"
+          }
+        ],
+        "reason": "Completecoverage of historicalAC40, methodologyvalid but mixedforward senderRTTguardfailed. Originalfailure retained; not rewritten asAC64success.",
+        "status": "complete",
+        "text_trees": [
+          {
+            "required_files": [
+              "planned.json",
+              "actual.json",
+              "metadata.json"
+            ],
+            "root": "adaptive-buffer-ac-full40-udp"
+          },
+          {
+            "required_files": [
+              "planned.json",
+              "actual.json",
+              "metadata.json"
+            ],
+            "root": "adaptive-buffer-ac-full40-tcp"
+          },
+          {
+            "required_files": [
+              "planned.json",
+              "actual.json",
+              "metadata.json"
+            ],
+            "root": "adaptive-buffer-ac-full40-mixed"
+          },
+          {
+            "required_files": [],
+            "root": "adaptive-buffer-ac-full40-udp-plan"
+          },
+          {
+            "required_files": [],
+            "root": "adaptive-buffer-ac-full40-tcp-plan"
+          },
+          {
+            "required_files": [],
+            "root": "adaptive-buffer-ac-full40-mixed-plan"
+          },
+          {
+            "required_files": [],
+            "root": "host-capacity-ac-full40-udp"
+          },
+          {
+            "required_files": [],
+            "root": "host-capacity-ac-full40-tcp"
+          },
+          {
+            "required_files": [],
+            "root": "host-capacity-ac-full40-mixed"
+          }
+        ]
+      },
+      "historical_factor16": {
+        "files": [
+          {
+            "path": "ring1024-rejection-causal-summary.json",
+            "sha256": "4a7a8df66673f9d6a0404a3d93e1cc10314d85ba3b94263ea348cdc4ee1a8a48"
+          },
+          {
+            "path": "ring1024-rejection-causal-summary.md",
+            "sha256": "eb55266b778dc446a621170fb0be7708674ce3b036326374ea4abf9c0b2cfeae"
+          },
+          {
+            "path": "adaptive-mixed-factor-auditor-prepared.json",
+            "sha256": "38f229bfe96684c3af23bf81fc83de7f6231bb2a4bd5292d598d9dde4d443cba"
+          },
+          {
+            "path": "adaptive-mixed-factor-clock-ready.json",
+            "sha256": "1e0113474a7ee77340bc3e81bdcb5b9cfcf63e649788ef8a303df158cd93a352"
+          },
+          {
+            "path": "adaptive-mixed-factor-clock.json",
+            "sha256": "04f4e7ba6260b3136205a9c2d56f7d30743204f4fae9fa44105b0538b1bb5c08"
+          },
+          {
+            "path": "adaptive-mixed-factor-clock.log",
+            "sha256": "77e810c5847515d72dcd4cf09c17f176a41c71e186b6f1e0ec52713f4bb1f63e"
+          },
+          {
+            "path": "adaptive-mixed-factor-controller.json",
+            "sha256": "ab249e97f960d817208ac2becdd12483f87eae0c211b76f7ef27baf34efadff4"
+          },
+          {
+            "path": "adaptive-mixed-factor-controller.patch",
+            "sha256": "879ec1ccf366379195ee780adc69de3ae82f77daf7eee3da37bc760f3701efcd"
+          },
+          {
+            "path": "adaptive-mixed-factor-descriptive-independent-crosscheck.json",
+            "sha256": "7f1949ce837c082ea726661824ccc1c86e606de74eab9990c934ec5fade6d794"
+          },
+          {
+            "path": "adaptive-mixed-factor-descriptive-summary.json",
+            "sha256": "96f602b3eae72be37d2d805912cbf9d2a98d6491ffa2e4522745b9739ab1112b"
+          },
+          {
+            "path": "adaptive-mixed-factor-driver.log",
+            "sha256": "be7fb7dca4370c58f94525762d882aa59a7b463d9248e25de6915e1353bf7a84"
+          },
+          {
+            "path": "adaptive-mixed-factor-driver.patch",
+            "sha256": "588dd3df258c1d72440e9eb3f2d28a28d7c3698176e87c90b2fc6e27e76805d7"
+          },
+          {
+            "path": "adaptive-mixed-factor-driver.py",
+            "sha256": "4add982ce6c10144c7558633b0f659ef14539e2c706c31eb4e3ff76454f97b53"
+          },
+          {
+            "path": "adaptive-mixed-factor-frozen.json",
+            "sha256": "e826311deb555a9087cfae80a6726de2dd92f453facf59dced5e5184c3a1b337"
+          },
+          {
+            "path": "adaptive-mixed-factor-independent-audit.json",
+            "sha256": "c113c06d2cc7bc0028169a112e5d29e664c9bd4d9c6172bee370b2b170733b03"
+          },
+          {
+            "path": "adaptive-mixed-factor-independent-prestart-review.json",
+            "sha256": "ed639113a1ac93af3297ae2905fff644121e9072d766b7b278fae7e54491c0a8"
+          },
+          {
+            "path": "adaptive-mixed-factor-native-postflight.json",
+            "sha256": "6d7a0b1b40d602562c4b4594505de6a288f41d292f5f1c845077eb2f40956bc2"
+          },
+          {
+            "path": "adaptive-mixed-factor-sysctl-during.json",
+            "sha256": "93a39d2884cd209374e570cc17446ea460024fb736cb369279b500878ec78836"
+          },
+          {
+            "path": "adaptive-mixed-factor-sysctl-original.json",
+            "sha256": "7162e0f15afb8b1850e908fc2295694c00a553aa7d37399e2b6a9738794e408d"
+          },
+          {
+            "path": "audit-adaptive-mixed-factor.py",
+            "sha256": "8cd0c42d6ae833fab042518885101705cb76c95ec32c429e6d0ac386d7e41970"
+          },
+          {
+            "path": "reduce-adaptive-mixed-factor.py",
+            "sha256": "659df429ed8685330707f33971ef0de287127c60d9d65f3d9945f76fee31c30a"
+          },
+          {
+            "path": "run-adaptive-mixed-factor.py",
+            "sha256": "1e4b00a6161ba98000960197819cd14399a23bb4745fc317ac62135a641dc297"
+          }
+        ],
+        "reason": "Complete descriptive same-e088 factor16; not pooled intoAC64 and not a Cfix or productionacceptance.",
+        "status": "complete",
+        "text_trees": [
+          {
+            "required_files": [
+              "planned.json",
+              "actual.json",
+              "metadata.json"
+            ],
+            "root": "adaptive-mixed-factor"
+          },
+          {
+            "required_files": [],
+            "root": "adaptive-mixed-factor-plan"
+          },
+          {
+            "required_files": [],
+            "root": "host-capacity-ac-mixed-factor"
+          }
+        ]
+      },
+      "historical_first_ac_clock_failure": {
+        "files": [
+          {
+            "path": "adaptive-buffer-ac-control-clock-owner-journal.jsonl",
+            "sha256": "c1b5a07e59492b18910061ad93bfcec862a81f7691b5298ca3f757d8a5f14353"
+          },
+          {
+            "path": "adaptive-buffer-ac-control-clock-ready.json",
+            "sha256": "da53ed478ae309edeea12e57049e7e537c2b97638e1513aabd8b41623540ef4c"
+          },
+          {
+            "path": "adaptive-buffer-ac-control-clock.json",
+            "sha256": "72294894d39651668de4e3bf58648a15275c37146434954f3996ff61c967693a"
+          },
+          {
+            "path": "adaptive-buffer-ac-control-clock.log",
+            "sha256": "0c9b08b7a4ca376d4fda7e8a1ca52101f0313b620f87cef8510a6615eba97527"
+          },
+          {
+            "path": "adaptive-buffer-ac-control-controller.json",
+            "sha256": "7cecdb91489c4095bd6edbd75f2ab032b4e5ac2e51e45a590a8ab7ea86ba115e"
+          },
+          {
+            "path": "adaptive-buffer-ac-control-driver.log",
+            "sha256": "4bda7a897a41c9143e1a8c2e33a686e4df208111f3721ffc699bf43e05a077a7"
+          },
+          {
+            "path": "adaptive-buffer-ac-control-frozen.json",
+            "sha256": "81dff2d61985c32c87484de6e75db80058b5a76caeefba57f219f2a38dca75de"
+          },
+          {
+            "path": "adaptive-buffer-ac-control-independent-failure-audit.json",
+            "sha256": "59ecf935f5c95e377093b2daaf63a518076f712347cc26f4308c4d37d85e5831"
+          },
+          {
+            "path": "adaptive-buffer-ac-control-independent-prestart-addendum.json",
+            "sha256": "4b3e4397cc84b3ccd05e9a35f95b128804b465664e6b8a658bb6f82e7b89fb95"
+          },
+          {
+            "path": "adaptive-buffer-ac-control-independent-prestart-review.json",
+            "sha256": "53bcda3381cefa949557893af317898967a3b7b27bc0d85cd629737514ef64c7"
+          },
+          {
+            "path": "adaptive-buffer-ac-control-native-postflight.json",
+            "sha256": "51f717f649a39d6ff9aee032727f7a0103420ab0cdfe5a8e94cabae95994c770"
+          },
+          {
+            "path": "adaptive-buffer-ac-control-native-preflight.json",
+            "sha256": "245498927d88e63ad98410730eb2eec9c53b6fb8577651c3bca7b68b8e9dd7e4"
+          },
+          {
+            "path": "adaptive-buffer-ac-control-r2-audit-v0-schema-error.json",
+            "sha256": "aced34d67a48ef89b795228baeeeaeb357e6d878948c635c82716009704fa49b"
+          },
+          {
+            "path": "adaptive-buffer-ac-control-r2-clock-ready.json",
+            "sha256": "981058f536522e3c3bffcd8085e24e86efb5d33819496b2047ce129c6adf645f"
+          },
+          {
+            "path": "adaptive-buffer-ac-control-r2-clock.json",
+            "sha256": "fbc52ee2b63725a84c17a5d62b015cb8a4658da231a6b85b934a2b08b33c6fe1"
+          },
+          {
+            "path": "adaptive-buffer-ac-control-r2-clock.log",
+            "sha256": "5ffaf8c05dfde10f1155f5b9bcd866b72300fd52cc265756de57840f1b886983"
+          },
+          {
+            "path": "adaptive-buffer-ac-control-r2-controller.json",
+            "sha256": "fe4351c2612ed18d725fdb80b7e72bd8ec71ecdb66cfb3552cf43bb110391c9b"
+          },
+          {
+            "path": "adaptive-buffer-ac-control-r2-driver.log",
+            "sha256": "26afd086194e86f88ad2a216eac3f2e89a1d01d297f0a5dbc18018aedf55d1c3"
+          },
+          {
+            "path": "adaptive-buffer-ac-control-r2-frozen.json",
+            "sha256": "e93a3fd6e75a2ff8b0701ab07e3b099fb3ceb8bc069e1ac5a472e3140dbec64a"
+          },
+          {
+            "path": "adaptive-buffer-ac-control-r2-independent-audit.json",
+            "sha256": "fa4874dce9ba815de1edfc9a0d27ef9b0f7ec115247bdaeec8226d1cd25d5bb3"
+          },
+          {
+            "path": "adaptive-buffer-ac-control-r2-independent-prestart-review.json",
+            "sha256": "8a87e9f4ad9eb83060ab69baeb431adcf5c1c0aef7fc2e12249459f016691424"
+          },
+          {
+            "path": "adaptive-buffer-ac-control-r2-native-postflight.json",
+            "sha256": "6a2ef30a6599df4544148453570e941383260206ee56ab8b70262f7cbc6a2f6a"
+          },
+          {
+            "path": "adaptive-buffer-ac-control-r2-performance-guards.json",
+            "sha256": "79357295cb3682236f2dc28036dad5718db62af22240a0e97f8e510d0dc5a7cd"
+          },
+          {
+            "path": "adaptive-buffer-ac-control-r2-sysctl-during.json",
+            "sha256": "93a39d2884cd209374e570cc17446ea460024fb736cb369279b500878ec78836"
+          },
+          {
+            "path": "adaptive-buffer-ac-control-r2-sysctl-original.json",
+            "sha256": "7162e0f15afb8b1850e908fc2295694c00a553aa7d37399e2b6a9738794e408d"
+          },
+          {
+            "path": "adaptive-buffer-ac-control-sysctl-during.json",
+            "sha256": "93a39d2884cd209374e570cc17446ea460024fb736cb369279b500878ec78836"
+          },
+          {
+            "path": "adaptive-buffer-ac-control-sysctl-original.json",
+            "sha256": "7162e0f15afb8b1850e908fc2295694c00a553aa7d37399e2b6a9738794e408d"
+          }
+        ],
+        "reason": "FirstACattempt clockinvalid beforecompleted4; failedpartialstdout/stderr andtimingproofs retained, nevertreatedasperformancePASS.",
+        "status": "complete",
+        "text_trees": [
+          {
+            "required_files": [],
+            "root": "adaptive-buffer-ac-control"
+          },
+          {
+            "required_files": [],
+            "root": "adaptive-buffer-ac-control-plan"
+          },
+          {
+            "required_files": [],
+            "root": "host-capacity-ac-control"
+          }
+        ]
+      },
+      "historical_r2_ac_control": {
+        "files": [
+          {
+            "path": "adaptive-buffer-ac-control-r2-audit-v0-schema-error.json",
+            "sha256": "aced34d67a48ef89b795228baeeeaeb357e6d878948c635c82716009704fa49b"
+          },
+          {
+            "path": "adaptive-buffer-ac-control-r2-clock-ready.json",
+            "sha256": "981058f536522e3c3bffcd8085e24e86efb5d33819496b2047ce129c6adf645f"
+          },
+          {
+            "path": "adaptive-buffer-ac-control-r2-clock.json",
+            "sha256": "fbc52ee2b63725a84c17a5d62b015cb8a4658da231a6b85b934a2b08b33c6fe1"
+          },
+          {
+            "path": "adaptive-buffer-ac-control-r2-clock.log",
+            "sha256": "5ffaf8c05dfde10f1155f5b9bcd866b72300fd52cc265756de57840f1b886983"
+          },
+          {
+            "path": "adaptive-buffer-ac-control-r2-controller.json",
+            "sha256": "fe4351c2612ed18d725fdb80b7e72bd8ec71ecdb66cfb3552cf43bb110391c9b"
+          },
+          {
+            "path": "adaptive-buffer-ac-control-r2-driver.log",
+            "sha256": "26afd086194e86f88ad2a216eac3f2e89a1d01d297f0a5dbc18018aedf55d1c3"
+          },
+          {
+            "path": "adaptive-buffer-ac-control-r2-frozen.json",
+            "sha256": "e93a3fd6e75a2ff8b0701ab07e3b099fb3ceb8bc069e1ac5a472e3140dbec64a"
+          },
+          {
+            "path": "adaptive-buffer-ac-control-r2-independent-audit.json",
+            "sha256": "fa4874dce9ba815de1edfc9a0d27ef9b0f7ec115247bdaeec8226d1cd25d5bb3"
+          },
+          {
+            "path": "adaptive-buffer-ac-control-r2-independent-prestart-review.json",
+            "sha256": "8a87e9f4ad9eb83060ab69baeb431adcf5c1c0aef7fc2e12249459f016691424"
+          },
+          {
+            "path": "adaptive-buffer-ac-control-r2-native-postflight.json",
+            "sha256": "6a2ef30a6599df4544148453570e941383260206ee56ab8b70262f7cbc6a2f6a"
+          },
+          {
+            "path": "adaptive-buffer-ac-control-r2-performance-guards.json",
+            "sha256": "79357295cb3682236f2dc28036dad5718db62af22240a0e97f8e510d0dc5a7cd"
+          },
+          {
+            "path": "adaptive-buffer-ac-control-r2-sysctl-during.json",
+            "sha256": "93a39d2884cd209374e570cc17446ea460024fb736cb369279b500878ec78836"
+          },
+          {
+            "path": "adaptive-buffer-ac-control-r2-sysctl-original.json",
+            "sha256": "7162e0f15afb8b1850e908fc2295694c00a553aa7d37399e2b6a9738794e408d"
+          },
+          {
+            "path": "audit-adaptive-ac-control-r2-v0-schema.py",
+            "sha256": "17218e7d89ae155bfbcb1bc03556bc905ff9869aa785cced5a799c27654f357f"
+          },
+          {
+            "path": "audit-adaptive-ac-control-r2.py",
+            "sha256": "fceaaa2e18db671447e736ea65300daa2afe87b7823005750287e30b7ef0d1cb"
+          },
+          {
+            "path": "run-adaptive-buffer-ac-control-r2.py",
+            "sha256": "095a1e71138e2d4b6ebd8b2626b19fa7f68988f3228cea7d713ee441f1a5a887"
+          }
+        ],
+        "reason": "Completed4same-binaryACcapacitycontrol, separatefromnatural64 andnotbatterysolecauseproof.",
+        "status": "complete",
+        "text_trees": [
+          {
+            "required_files": [
+              "planned.json",
+              "actual.json",
+              "metadata.json"
+            ],
+            "root": "adaptive-buffer-ac-control-r2"
+          },
+          {
+            "required_files": [],
+            "root": "adaptive-buffer-ac-control-r2-plan"
+          },
+          {
+            "required_files": [],
+            "root": "host-capacity-ac-control-r2"
+          }
+        ]
+      },
+      "historical_rejected_static567d_archive": {
+        "files": [
+          {
+            "path": "/Users/syntr0x/tinc/docs/benchmarks/arm64-udp-burst-profile-rejected-checkpoint.json",
+            "sha256": "4324f331bf114a4b8963553f508e679675d1fb5b3e87b44da8b64fc66c1d4c0b"
+          },
+          {
+            "path": "rejected-joint-checkpoint-pack-result.json",
+            "sha256": "97b61dc72054498acc1ad2e319f532e79c6ae5175f615e9ddaac172fd384f901"
+          },
+          {
+            "path": "historical-static567d-independent-archive-audit.json",
+            "sha256": "e5ad7cf9913da82cd7c9682f48c5eab548fcd0e0440533c72afb1c0d4ed1e0a2"
+          }
+        ],
+        "reason": "Historicalstatic567d40rejected checkpoint only, source228revert recordedthen. GZ linkedthroughmetadata, neverembeddedbinary. Independentsecretpatternaudit limits retained.",
+        "status": "complete",
+        "text_trees": []
+      },
+      "historical_small_screen": {
+        "files": [
+          {
+            "path": "adaptive-buffer-screen-clock-ready.json",
+            "sha256": "4f8953f9c06e1825fa2f82e4cbf15273e1a68f381855a27b35c066dfd1474e60"
+          },
+          {
+            "path": "adaptive-buffer-screen-clock.json",
+            "sha256": "c00854113eb41a20a4dde68d348aae63b5d37b736d88f2ef8010662495b0356c"
+          },
+          {
+            "path": "adaptive-buffer-screen-clock.log",
+            "sha256": "2c86c0aae4edc6126068c28e27de997930347cb88d8be55e91ae6726eaa4b497"
+          },
+          {
+            "path": "adaptive-buffer-screen-controller.json",
+            "sha256": "daf6c81ba79717c851724cc1ec24d459fc18fd6b416d6fc9e9a288f09610f273"
+          },
+          {
+            "path": "adaptive-buffer-screen-driver.log",
+            "sha256": "9b48cc4eafe2d212e1883cf2e106ba88c90d5626616c246ab6c10870e349ff1f"
+          },
+          {
+            "path": "adaptive-buffer-screen-driver.py",
+            "sha256": "a963916ab316d0131455e4e90f79642bd4c1a16cc12d2b690edebc5538c6bdd8"
+          },
+          {
+            "path": "adaptive-buffer-screen-frozen.json",
+            "sha256": "221e9e918d3640ef40b6e1ff1cdd030b40755b7613d630147b62d2e5ab68d455"
+          },
+          {
+            "path": "adaptive-buffer-screen-independent-audit-v2.json",
+            "sha256": "a0dea9cfc1cf9c5e718aac88ad8a933b2c601515ef28300c7a19f463dcad7771"
+          },
+          {
+            "path": "adaptive-buffer-screen-independent-audit.json",
+            "sha256": "3bcf98909cddcd0f51d21046fd25b0a1170d2764d1d87e554fe61ed6302eebc8"
+          },
+          {
+            "path": "adaptive-buffer-screen-independent-performance-guards.json",
+            "sha256": "b221161575f28a61b62a7322636aee79e115acb00f99a6383e8516e540e42909"
+          },
+          {
+            "path": "adaptive-buffer-screen-independent-prestart-review.json",
+            "sha256": "250a977cb210efc515ba2d00515ccfc73970b2a452fa546b9ec04c620fc23996"
+          },
+          {
+            "path": "adaptive-buffer-screen-native-cleanup.json",
+            "sha256": "8890f15a7f49edadc3eeb7adf6087aea6af8ca3cf0069e43955939e45d429a6c"
+          },
+          {
+            "path": "adaptive-buffer-screen-performance-guards.json",
+            "sha256": "b221161575f28a61b62a7322636aee79e115acb00f99a6383e8516e540e42909"
+          },
+          {
+            "path": "adaptive-buffer-screen-sysctl-during.json",
+            "sha256": "93a39d2884cd209374e570cc17446ea460024fb736cb369279b500878ec78836"
+          },
+          {
+            "path": "adaptive-buffer-screen-sysctl-original.json",
+            "sha256": "7162e0f15afb8b1850e908fc2295694c00a553aa7d37399e2b6a9738794e408d"
+          }
+        ],
+        "reason": "Complete16smalln screening evidence, not statisticalsignificance or fullacceptance.",
+        "status": "complete",
+        "text_trees": [
+          {
+            "required_files": [
+              "planned.json",
+              "actual.json",
+              "metadata.json"
+            ],
+            "root": "adaptive-buffer-screen"
+          },
+          {
+            "required_files": [],
+            "root": "adaptive-buffer-screen-plan"
+          }
+        ]
+      },
+      "historical_stopped_battery_udp16": {
+        "files": [
+          {
+            "path": "full40-udp-root-attribution-summary.json",
+            "sha256": "ff62f5fadb4cf25bf2fa8de23fbbd5b7788f783253f791293216d5485f9ca4f5"
+          },
+          {
+            "path": "adaptive-buffer-full40-auditor-prepared.json",
+            "sha256": "aec8af4a4531fab7fd28ae1fc682370debd2bcc93892c46604947ca99c06fad1"
+          },
+          {
+            "path": "adaptive-buffer-full40-frozen.json",
+            "sha256": "9aa4ba6eeadf39d56034f34ded57c99adcc9fbb281740959d217d038fbee2e8e"
+          },
+          {
+            "path": "adaptive-buffer-full40-independent-prestart-review-v2.json",
+            "sha256": "f2604c11923686c271ea72c328e01b1e00a339ed632ebaea3acb11f7c28e290f"
+          },
+          {
+            "path": "adaptive-buffer-full40-independent-prestart-review.json",
+            "sha256": "578903e36acb4860544a91e600430ed67b79424b7fbcce52d35b0c9d7d73efb3"
+          },
+          {
+            "path": "adaptive-buffer-full40-independent-spec-witness.json",
+            "sha256": "82edf6a863521d4d068bbbe26fc552ebcb2d9d6261b01a6f3bbd1b4c1e8a1f56"
+          },
+          {
+            "path": "adaptive-buffer-full40-native-cleanup.json",
+            "sha256": "c3f57b00c0191618769fa6a64f324871305d0b65e20656798c6f048ab5d51902"
+          },
+          {
+            "path": "adaptive-buffer-full40-stopped-status.json",
+            "sha256": "ece004b53f6238a2a0e712c54f3960d08ffd46563fa09c6a105b3c7a93eba33a"
+          },
+          {
+            "path": "adaptive-buffer-full40-udp-clock-ready.json",
+            "sha256": "9e3ff81c7a7036bf8ce98f9a176490f7b88df283d62e5b5f0852b7441b0c164c"
+          },
+          {
+            "path": "adaptive-buffer-full40-udp-clock.json",
+            "sha256": "fe77ad4494620eb094adfb87292b7d55005edf24d96c5614ff7150a0e16f1bd3"
+          },
+          {
+            "path": "adaptive-buffer-full40-udp-clock.log",
+            "sha256": "41270915f64e541149ca1adabc872a69224e0edba485d5dbdec5c3c4ee79a2a1"
+          },
+          {
+            "path": "adaptive-buffer-full40-udp-controller.json",
+            "sha256": "fd06999a593482c915e7049ca4c51a0eb5eee58f25f7b254b400c9cac05f6e5f"
+          },
+          {
+            "path": "adaptive-buffer-full40-udp-driver.log",
+            "sha256": "c5a5d8a63bb5f9a18beef7546dc126fa1957cef9c2803b595d21ca8f971b7a9a"
+          },
+          {
+            "path": "adaptive-buffer-full40-udp-guest-readonly-state.json",
+            "sha256": "562214f27c2eecd5dd0f567b43831aadc1a52d500b0fdd9915888a8b9f59c4cc"
+          },
+          {
+            "path": "adaptive-buffer-full40-udp-independent-attribution.json",
+            "sha256": "a7bdf03584eb16c4f262e0271089435c857ca62aec2bb26e4a086d5b6a860a19"
+          },
+          {
+            "path": "adaptive-buffer-full40-udp-independent-audit-v2.json",
+            "sha256": "63614ff0d304b357f957702105936516b4b27b3ac7e97d369c220807a49b3e53"
+          },
+          {
+            "path": "adaptive-buffer-full40-udp-independent-audit.json",
+            "sha256": "eb771d54f18b50e972c6cf2ed584c19df23130ff4fd1c4b4cf15afa54279bbda"
+          },
+          {
+            "path": "adaptive-buffer-full40-udp-kernel-journal.log",
+            "sha256": "2a2adc80c7b20fc819c604646fa1f45379e4a69660fb38b459507633a6af7134"
+          },
+          {
+            "path": "adaptive-buffer-full40-udp-performance-guards.json",
+            "sha256": "1b6feeb24603e7bf5431f53ece152eecbe2f0ead8713aa980a3d9e32e710a86d"
+          },
+          {
+            "path": "adaptive-buffer-full40-udp-post-state.json",
+            "sha256": "c0d6431abac95766ce4bfb6dbb6088f9f44901a2f68b25afa2a145aa79637ae0"
+          },
+          {
+            "path": "adaptive-buffer-full40-udp-recent-journal.log",
+            "sha256": "da7351d0e7d182b942b13ddcbeead073a81023595d71fa20e0da9c589fba9b44"
+          },
+          {
+            "path": "adaptive-buffer-full40-udp-sysctl-during.json",
+            "sha256": "93a39d2884cd209374e570cc17446ea460024fb736cb369279b500878ec78836"
+          },
+          {
+            "path": "adaptive-buffer-full40-udp-sysctl-original.json",
+            "sha256": "7162e0f15afb8b1850e908fc2295694c00a553aa7d37399e2b6a9738794e408d"
+          }
+        ],
+        "reason": "Completeevidencecoverage for stoppedoldUDP16; laterTCP/mixed24not_run. Failed/outlierraw andcleanup retained; batteryendstate is not solecauseproof.",
+        "status": "complete",
+        "text_trees": [
+          {
+            "required_files": [],
+            "root": "adaptive-buffer-full40-udp"
+          },
+          {
+            "required_files": [],
+            "root": "adaptive-buffer-full40-udp-plan"
+          },
+          {
+            "required_files": [],
+            "root": "adaptive-buffer-full40-tcp-plan"
+          },
+          {
+            "required_files": [],
+            "root": "adaptive-buffer-full40-mixed-plan"
+          },
+          {
+            "required_files": [],
+            "root": "host-capacity-audit"
+          }
+        ]
+      },
+      "independent_review": {
+        "files": [
+          {
+            "path": "adaptive-buffer-independent-source-audit.json",
+            "sha256": "13de3e744025d75fcc896e9c4f3ef789bd91ad95e3030df67844fee5a677e5e8"
+          },
+          {
+            "path": "adaptive-buffer-independent-native-gates.json",
+            "sha256": "255d49f40d9a38fda7fa8eddff212f12bcece69f35e37e63ae9863d74536b227"
+          },
+          {
+            "path": "evidence-packers-independent-static-review.json",
+            "sha256": "fb79c7e8664ce510f45ce7c0193b0ebc6b1bc40442c396b10b54d56e8c2a26f3"
+          },
+          {
+            "path": "adaptive-validation-ac64-independent-final-audit.json",
+            "sha256": "7103ac6433d76b377eb730bd52592dd3b2cb785fc164d9a04aaa043ce53eee36"
+          },
+          {
+            "path": "adaptive-validation-ac64-root-performance-guards.json",
+            "sha256": "e1f6712ef94e354bbc83700a3226c4a5b846faf308c7ff900fbffa52572fb0da"
+          },
+          {
+            "path": "adaptive-validation-ac64-auxiliary-attribution.json",
+            "sha256": "183491aad8ce422c59e51b46e12f64e1408f1dd93d6bbe355a6095a7c0eefe04"
+          },
+          {
+            "path": "adaptive-validation-ac64-auxiliary-socket-addendum.json",
+            "sha256": "2ede4639729ece90225f5963a4fdb621147fe000ab008c5ae0c5a2d8f4500213"
+          },
+          {
+            "path": "adaptive-validation-ac64-independent-summary.json",
+            "sha256": "a15c76568762a585055cb111de31839d3884859812ea8fbc5d399712c3a8d591"
+          },
+          {
+            "path": "adaptive-final-native-evidence-index.json",
+            "sha256": "060bde019ee47178f68c7aae6ca08f5fc9371117773b32d7079c775d158f487c"
+          },
+          {
+            "path": "listen-fds-adaptive-positive/independent-native-audit.json",
+            "sha256": "3c1f308d80d68298944ef70cfb9d089fc9ef36085070e978ef167d9294948b07"
+          },
+          {
+            "path": "historical-static567d-independent-archive-audit.json",
+            "sha256": "e5ad7cf9913da82cd7c9682f48c5eab548fcd0e0440533c72afb1c0d4ed1e0a2"
+          },
+          {
+            "path": "adaptive-delivery-docs-independent-review.json",
+            "sha256": "689f1288f2acb360c68acb990870fbb8caf448b957cd065db31ac846ba46eb4b"
+          },
+          {
+            "path": "final-lifecycle-independent-audit.json",
+            "sha256": "a86f23dccfad08530a2d55518b16b6b9ad64593d3e67f72b36c481d9a8593389"
+          }
+        ],
+        "reason": "Source/correctness and static packer reviews only; final natural-performance/content archive audits pending.",
+        "status": "complete",
+        "text_trees": []
+      },
+      "native_policy": {
+        "files": [
+          {
+            "path": "adaptive-buffer-independent-g3-functional-audit-v2.json",
+            "sha256": "81287871dc2cb390d5b54146e398e7a12376befa7d891b75bd35049056043dd0"
+          },
+          {
+            "path": "adaptive-buffer-independent-startup-audit-v2.json",
+            "sha256": "9a731e82ba494cc62ecef9efdce3006af97327cc03263b45bf3b8374d62c04cb"
+          },
+          {
+            "path": "adaptive-buffer-independent-native-gates.json",
+            "sha256": "255d49f40d9a38fda7fa8eddff212f12bcece69f35e37e63ae9863d74536b227"
+          }
+        ],
+        "reason": "G3 functional/startup gates passed with documented unit-only degraded/unrestored failure matrix and startup clock limits.",
+        "status": "complete",
+        "text_trees": []
+      },
+      "release_build": {
+        "files": [
+          {
+            "path": "adaptive-buffer-independent-build-audit.json",
+            "sha256": "49594ea5e288c0302db0c665626856e0d4934bafad770456265e4c8df14a740c"
+          },
+          {
+            "path": "adaptive-buffer-build-equivalence.json",
+            "sha256": "e6adc9e6d970a0e2b7c6c8b2ff83988d3b8a687ba3f8b9d0deab1e403272ede8"
+          },
+          {
+            "path": "adaptive-buffer-export-manifest.json",
+            "sha256": "7aee6cf29db8937d00cc1307e7805e417ed8701c69c698d6adfebed8876bff99"
+          },
+          {
+            "path": "adaptive-buffer-build-driver.log",
+            "sha256": "500ca4af82c367690a0cf6cc771c4464a42fbbcbe5acc3ee71dc7768139b268c"
+          },
+          {
+            "path": "adaptive-buffer-build-verbose.log",
+            "sha256": "0247e7beda42a6d843452b63e51a37e72eba7e58385e3e5d0eeedaf570cf45be"
+          }
+        ],
+        "reason": "G1 independently reviewed native release build; exports/logs retained separately.",
+        "status": "complete",
+        "text_trees": [
+          {
+            "required_files": [
+              "actual-compile-link-argv.json",
+              "compile_commands.json",
+              "build.ninja",
+              "ninja-commands.txt",
+              "provenance.json",
+              "src/include/config.h",
+              "meson-info/intro-buildoptions.json",
+              "meson-info/intro-compilers.json",
+              "meson-info/intro-targets.json"
+            ],
+            "root": "baseline-export"
+          },
+          {
+            "required_files": [
+              "actual-compile-link-argv.json",
+              "compile_commands.json",
+              "build.ninja",
+              "ninja-commands.txt",
+              "provenance.json",
+              "src/include/config.h",
+              "meson-info/intro-buildoptions.json",
+              "meson-info/intro-compilers.json",
+              "meson-info/intro-targets.json"
+            ],
+            "root": "adaptive-buffer-export"
+          }
+        ]
+      },
+      "release_tests": {
+        "files": [
+          {
+            "path": "adaptive-buffer-independent-g2-audit.json",
+            "sha256": "69854a6894b49243b0d7eacfb674bba4f698b77b8ed6574d45d800e428f4557b"
+          },
+          {
+            "path": "adaptive-buffer-test-execution-proof.json",
+            "sha256": "ebbe3441f427420215a9f5d202901b370c48ce1883158c247e755eff88296a0f"
+          },
+          {
+            "path": "adaptive-buffer-release-testlog.json",
+            "sha256": "0682ce576061345fe48d7ed3079f4910b84a2f9829cd983499fae469157dbbd7"
+          },
+          {
+            "path": "adaptive-buffer-release-testlog.txt",
+            "sha256": "4adbce9ad0e2ed43e2b735ec25c99f35529f40c9da4c940d362b9850bd8aa242"
+          },
+          {
+            "path": "adaptive-buffer-release-tests.log",
+            "sha256": "15351728107b5c4010cebe17c9f6f1e4167d7d60ce0f739ae942e6450fa48a17"
+          },
+          {
+            "path": "adaptive-buffer-tun-napi-tests.log",
+            "sha256": "0e12e71ff46afcc7383a5f20f3334a635ddb0ff57e5cf0f46dd4d084f6641912"
+          }
+        ],
+        "reason": "G2 release78OK+2expected, no skips; source gates do not establish performance.",
+        "status": "complete",
+        "text_trees": []
+      },
+      "sanitizer_build": {
+        "files": [
+          {
+            "path": "adaptive-buffer-independent-sanitize-build-audit.json",
+            "sha256": "b32677c6a8e67646be82dd51518175bbad8c187706a0f02e1243b52ad00f0f90"
+          },
+          {
+            "path": "adaptive-buffer-sanitize-export-manifest.json",
+            "sha256": "1525fd4fb71db00219eb2a117014c7cf4b7056d4895ab453549b8086b62fdcac"
+          },
+          {
+            "path": "adaptive-buffer-sanitize-build-verbose.log",
+            "sha256": "7fb7769826636d132e44ddb8a4285f75a52c0f6b4338aa441237556580624c1d"
+          }
+        ],
+        "reason": "G1 independently reviewed sanitizer build.",
+        "status": "complete",
+        "text_trees": [
+          {
+            "required_files": [
+              "actual-compile-link-argv.json",
+              "compile_commands.json",
+              "build.ninja",
+              "ninja-commands.txt",
+              "provenance.json",
+              "src/include/config.h",
+              "meson-info/intro-buildoptions.json",
+              "meson-info/intro-compilers.json",
+              "meson-info/intro-targets.json"
+            ],
+            "root": "adaptive-buffer-sanitize-export"
+          }
+        ]
+      },
+      "sanitizer_tests": {
+        "files": [
+          {
+            "path": "adaptive-buffer-independent-g2-audit.json",
+            "sha256": "69854a6894b49243b0d7eacfb674bba4f698b77b8ed6574d45d800e428f4557b"
+          },
+          {
+            "path": "adaptive-buffer-sanitize-testlog.json",
+            "sha256": "e2483eb39e72d25904c70e9a3f0c745f708dce326c649ed1fedfaaed1a3d79ab"
+          },
+          {
+            "path": "adaptive-buffer-sanitize-testlog.txt",
+            "sha256": "22f1365dcce3cbc8467507644862ee7b58d3c5b9707087ac44855ea40c702323"
+          },
+          {
+            "path": "adaptive-buffer-sanitize-tests.log",
+            "sha256": "6188cc2b39c5623fe5c1449c8fd939adc27054edf5eca9432509a34de891b7a5"
+          }
+        ],
+        "reason": "G2 sanitizer46OK+2expected, leak detection enabled.",
+        "status": "complete",
+        "text_trees": []
+      },
+      "superseded_v1_preparation": {
+        "files": [
+          {
+            "path": "adaptive-mixed-extension-frozen.json",
+            "sha256": "2747ef3d8a41f809d3af132b4816ebb0dcda9d41146417124892ab50abb45fd6"
+          },
+          {
+            "path": "adaptive-validation-ac64-frozen.json",
+            "sha256": "d6c3d4fd72de7886ff75e087367e21f551c718a3b56bc2347522c81e1315c3c2"
+          },
+          {
+            "path": "adaptive-validation-ac64-spec.json",
+            "sha256": "6ada07709b9532e91cc5ed2b3498aa8c3441b2bc912a2d52b5a4266b89c001bf"
+          },
+          {
+            "path": "aggregate-adaptive-mixed-extension.py",
+            "sha256": "b1128be25d77006d9585118ce867e9a25c378b8d68beb65d2c0b6fd0803d5a23"
+          },
+          {
+            "path": "run-adaptive-mixed-extension-a.py",
+            "sha256": "8fa95a84ad6940a6919b99c8ffc51b83eb8c47628addc8b2339917f3692afb04"
+          },
+          {
+            "path": "run-adaptive-mixed-extension-b.py",
+            "sha256": "05c367fab430aecfdff123f8cf1050a02abcae807b1519e2480bedd1dfc136f9"
+          },
+          {
+            "path": "adaptive-mixed-extension-independent-prestart-review.json",
+            "sha256": "97d5d7f38420fbf916078b8935c7612d522a5688df77ea892b6f0f81ce269c40"
+          },
+          {
+            "path": "host-capacity-ac-mixed-extension-witness-plan-v0-case-labels.json",
+            "sha256": "37a2a1789cd3d06710226c1c8f3064d32359ed5dbb7a11ada57a2fd5d9a64235"
+          }
+        ],
+        "reason": "Namedv1extension preparations NOTEXECUTED; runtimeplans/binaries/helpers unchanged forv2. Case-labelv0power metadata also retained aspreparationhistory.",
+        "status": "complete",
+        "text_trees": []
+      }
+    },
+    "audit": {
+      "path": "adaptive-validation-ac64-independent-final-audit.json",
+      "sha256": "7103ac6433d76b377eb730bd52592dd3b2cb785fc164d9a04aaa043ce53eee36"
+    },
+    "candidate_binary_sha256": {
+      "tinc": "eb13d8a50a7932dc96c836cb359eecdbdd4b3221c356c4cab3313482c4b4d4c1",
+      "tincd": "e088c9581a36410351c4023b310b83f3d372de5e22bcc17f301a03244b7a612a"
+    },
+    "candidate_udp_loss_guard_passed": true,
+    "collection_ready": true,
+    "delivery_notes": [
+      "Default UDPAdaptiveBuffer remains no; examples have not been enabled automatically.",
+      "This is preparation only: accepted/outcome/lifecycle and AC40 acceptance remain pending.",
+      "Do not run any archive/compression script from this pending decision.",
+      "Current final docs and lifecycle proofs must be bound only after performance and cleanup finish.",
+      "This pending64copy preserves the original40FAIL and factor16 as extraevidence, not pooled into mixed32.",
+      "All24newmixed and original8 are mandatory; no intermediate numericalstopping or relaxedguard.",
+      "Positive FD3 activation remains pending; current activationrole stayspartial.",
+      "Each mixedexecution component retains its own actual clocks/power/controller; pooledclock index is not a fictitious continuous monitor.",
+      "Artifactrole statuses normalized to complete/incomplete/not_run; nativegate booleanpassed fields retain their ownschema.",
+      "Allthree fulltext compiler/config/provenance exporttrees and actualrelease/sanitizer logs are required, not only independentaudit summaries.",
+      "PositiveFD3 actualv2 iscomplete; overallaccepted/performanceoutcome/lifecycle remainpending until finaldecision/sourceproof/clockrestore/VMdelete.",
+      "Final64 main/aux/addendum/summary, independentFD3/nativeindex/docreview, priorAC40FAIL/factor/screen/R2/clockfailure/readiness are explicitartifactgroups.",
+      "Allcurrent source snapshots/ELF/VMimages/SSHkeys/privatekeys stayexcluded; compiler/config exports are texttrees.",
+      "acceptednull/lifecyclefalse/collectionfalse remainunchanged untilroot finalizes VMdelete and acceptance.",
+      "Rootexplicitacceptance and final lifecycle authorization followed completed source/correctness/methodology/performance review.",
+      "Finalsourceproof and adaptivearchive have not yet been generated from thisdecision; root will review thiscore/hash before authorizing those tools.",
+      "The historical originalAC40 failedguard, factor16 and earlierfailed/clock-invalid trials stay distinct and included as evidence; none is silentlydiscarded."
+    ],
+    "expected_total": 64,
+    "fixed_precision_protocol": {
+      "path": "adaptive-mixed-extension-frozen-v2.json",
+      "sha256": "e8855a49a65b0572b175e4cac91d793d92e42fd17ff49f1be29a4b53d13476f5"
+    },
+    "historical_failed_ac40_audit": {
+      "path": "adaptive-buffer-ac-full40-independent-final-audit.json",
+      "sha256": "1cafd26ee2af9f2bff388f8d134f3ee2bcd3eca33b5adeb3a6a275322209fe82"
+    },
+    "historical_failed_ac40_spec": {
+      "path": "adaptive-validation-ac-spec.json",
+      "sha256": "5ce2aba2e42a01db8a1f41b56dfbb101c062a67f32de022aad136a06534848dd"
+    },
+    "host_extension_witness_plan": {
+      "path": "host-capacity-ac-mixed-extension-witness-plan.json",
+      "sha256": "37cf824bad3901d8cfcf84a6a98f2bb23f890ed2136374eb5f571f4f6111f515"
+    },
+    "host_witness_plan": {
+      "path": "host-capacity-ac-full40-witness-plan.json",
+      "sha256": "b9fb996383501e5b72cff5571a594c581dd9bdec6f3e5dae8c4acba181309834"
+    },
+    "lifecycle_finalized": true,
+    "lifecycle_proofs": [
+      {
+        "path": "final-clock-restore.json",
+        "role": "clock_restore",
+        "sha256": "22235c9b302ee9a067d68f63ea7d97feb8b8e3b4b7d1374e19b02e62ba7ad5da",
+        "status": "passed"
+      },
+      {
+        "path": "final-vm-cleanup.json",
+        "role": "vm_delete",
+        "sha256": "8d29caf44b68e7340bca3c3c7b11e955898a9537d472c4c9f8cf50296d407b53",
+        "status": "passed"
+      }
+    ],
+    "native_gate_summary": {
+      "path": "adaptive-buffer-independent-native-gates.json",
+      "sha256": "255d49f40d9a38fda7fa8eddff212f12bcece69f35e37e63ae9863d74536b227"
+    },
+    "native_gates": {
+      "G1": {
+        "evidence": [
+          {
+            "path": "/tmp/tinc-udp-loss-next/adaptive-buffer-independent-source-audit.json",
+            "sha256": "13de3e744025d75fcc896e9c4f3ef789bd91ad95e3030df67844fee5a677e5e8"
+          },
+          {
+            "path": "/tmp/tinc-udp-loss-next/adaptive-buffer-independent-build-audit.json",
+            "sha256": "49594ea5e288c0302db0c665626856e0d4934bafad770456265e4c8df14a740c"
+          },
+          {
+            "path": "/tmp/tinc-udp-loss-next/adaptive-buffer-independent-sanitize-build-audit.json",
+            "sha256": "b32677c6a8e67646be82dd51518175bbad8c187706a0f02e1243b52ad00f0f90"
+          }
+        ],
+        "passed": true,
+        "summary": "234src=228common+6new, exact reviewed source patch/snapshot/current binding. Release/sanitizer157common actual argv unchanged after path normalization,91options/config/compiler equal; new9commands only expected targets."
+      },
+      "G2": {
+        "evidence": [
+          {
+            "path": "/tmp/tinc-udp-loss-next/adaptive-buffer-independent-g2-audit.json",
+            "sha256": "69854a6894b49243b0d7eacfb674bba4f698b77b8ed6574d45d800e428f4557b"
+          }
+        ],
+        "passed": true,
+        "summary": "Release78OK+2expected0skip; sanitizer46OK+2expected detect_leaks1. Native TAP policy11/state12/context11 groups use active assertions under releaseNDEBUG. Four historical skip cases ran as root; not four new tests."
+      },
+      "G3": {
+        "evidence": [
+          {
+            "path": "/tmp/tinc-udp-loss-next/adaptive-buffer-independent-g3-functional-audit-v2.json",
+            "sha256": "81287871dc2cb390d5b54146e398e7a12376befa7d891b75bd35049056043dd0"
+          },
+          {
+            "path": "/tmp/tinc-udp-loss-next/adaptive-buffer-independent-startup-audit-v2.json",
+            "sha256": "9a731e82ba494cc62ecef9efdce3006af97327cc03263b45bf3b8374d62c04cb"
+          }
+        ],
+        "passed": true,
+        "summary": "Full4candidate-only same-process5phase functional sequences:20 -O0/12s phases. Root repeated receive2→16→2MiB; nobody FORCE EPERM once stays exact2MiB/no growth. Startup8 predicates complete across original6+correctedTAP/Standby tail; TAP1000 proven baseline unchanged."
+      }
+    },
+    "outcome": "accepted",
+    "performance_guard_checker": {
+      "path": "adaptive-performance-guards.py",
+      "sha256": "5ac47a70e8dda56aeb8953fbae548ab88bb0b3d38a4b9b1275c64f0e918f11fd"
+    },
+    "performance_guard_report": {
+      "path": "adaptive-validation-ac64-root-performance-guards.json",
+      "sha256": "e1f6712ef94e354bbc83700a3226c4a5b846faf308c7ff900fbffa52572fb0da"
+    },
+    "performance_guard_report_missing_reason": null,
+    "performance_guard_spec": {
+      "path": "adaptive-performance-guard-spec-v1.json",
+      "sha256": "a60c7d4371684c682ce9297e2b18cc14138dc2840c411d442faa88843de79d9a"
+    },
+    "performance_guards_passed": true,
+    "reason": "Accept the explicitly opt-in UDPAdaptiveBuffer=yes profile on the unchanged reviewed7c3 source and measured e088 daemon after the prospectively fixed64 validation: originalUDP16/TCP16/mixed8 plus all24additionalmixed, with unchanged guards and originalmixed observations retained. This is a fixedprecisionextension, not a Cfix after the historicalAC40 mixedRTT failure. The option remains defaultoff; freshNAPI ringfloor4096 is independent. Methodology, performance, isolatedUDP sourceTUN/exactVPNsocket guards, correctness/source gates and final ownedVM restoration/deletion passed within the documentedLinuxARM64VM scope.",
+    "schema_version": 1,
+    "source": {
+      "baseline_manifest": {
+        "path": "baseline-source-manifest.json",
+        "sha256": "c7c9bee5d0ee8ba05f9bb441c7fea156d60437ba6670a317848a64c001c11f5f"
+      },
+      "candidate_manifest": {
+        "path": "adaptive-rx-integration-candidate/manifest.json",
+        "sha256": "d4273e5cef09ee3842ebfc06237a21aa0bfa783cc474c789e18ac0693eea0c9a"
+      },
+      "candidate_patch": {
+        "path": "adaptive-rx-integration-candidate/source.patch",
+        "sha256": "7c3b80fd27f393d8c10beb523df5995560583adf09359a1ce069f2b85acc7416"
+      },
+      "guard_manifest": {
+        "path": "guard-integration/manifest.json",
+        "sha256": "d4d1b326f12192650a44e1afdf60172de28dfc7254210b9f375c447d71a036d9"
+      },
+      "guard_patch": {
+        "path": "guard-integration/source.patch",
+        "sha256": "03b1f66e1c425e60a40719ac38196bef4a537a8a2dfaeaa4c5107357124e02d8"
+      },
+      "nat_patch": {
+        "path": "/Users/syntr0x/tinc/docs/benchmarks/arm64-nat-final-source.patch",
+        "sha256": "fb2a4912991cc6ca17300521ae9239f20081a5c7de3c3bb7ca874b7b0c57af52"
+      },
+      "nat_source_proof": {
+        "path": "/Users/syntr0x/tinc/docs/benchmarks/arm64-nat-final-source-proof.json",
+        "sha256": "7bfa39a6e76728351f71c8f7bdec590e17ad056f4a68d3c810b163a1d78c15cd"
+      },
+      "native_manifest": {
+        "path": "adaptive-buffer-source-manifest.json",
+        "sha256": "c52762013c0fa41561602ba7012294eacf0c36804cea03a49fd115a0bde37695"
+      },
+      "native_provenance": {
+        "path": "adaptive-buffer-export/provenance.json",
+        "sha256": "1188e9f26ec2e3d3c05a4519153835594af78fd40582920d9eb6cd69d8a6c9a6"
+      },
+      "native_source_reference": {
+        "path": "adaptive-buffer-source-reference.json",
+        "sha256": "34752c9c4112c09b304089e3862c9e3ebcaebf0b7b69fdd240d8376ac69ee212"
+      }
+    },
+    "source_state": "measured_candidate",
+    "stages": {
+      "mixed": {
+        "actual": {
+          "path": "adaptive-mixed-extended-pool/actual.json",
+          "sha256": "c5a8d05a8359b1628e8f1c42ee840b48f290cdb56134eb082c8fd6591a4c712d"
+        },
+        "cleanup": {
+          "path": "adaptive-mixed-extended-pool/aggregation-proof.json",
+          "sha256": "4241c382ac4fe9a77eb4f453cec138f3a5cfe9b033b4dad457cb0cdf2f561377"
+        },
+        "cleanup_scope": "Component-wise nativecleanup proofs indexedwithSHA inaggregationproof, not a fictitious singleexecution.",
+        "clock": {
+          "path": "adaptive-mixed-extended-pool/clock-components-index.json",
+          "sha256": "5a711ddb437e44741599d4448dab25976963d452c0d55ca9d3b045a78a1ba41a"
+        },
+        "clock_scope": "Componentindex only; no synthetic continuousclock.",
+        "controller": {
+          "path": "adaptive-mixed-extended-pool/aggregation-proof.json",
+          "sha256": "4241c382ac4fe9a77eb4f453cec138f3a5cfe9b033b4dad457cb0cdf2f561377"
+        },
+        "controller_scope": "Aggregationproof only; three real execution controllers retained incomponents.",
+        "execution_components": [
+          {
+            "clock": "adaptive-buffer-ac-full40-mixed-clock.json",
+            "controller": "adaptive-buffer-ac-full40-mixed-controller.json",
+            "count": 8,
+            "label": "original",
+            "native_postflight": "adaptive-buffer-ac-full40-mixed-native-postflight.json",
+            "power_witness": "host-capacity-ac-full40-mixed/witness-summary.json",
+            "root": "adaptive-buffer-ac-full40-mixed"
+          },
+          {
+            "clock": "adaptive-mixed-extension-a-clock.json",
+            "controller": "adaptive-mixed-extension-a-controller.json",
+            "count": 12,
+            "label": "extension-a",
+            "native_postflight": "adaptive-mixed-extension-a-native-postflight.json",
+            "power_witness": "host-capacity-ac-mixed-extension-a/witness-summary.json",
+            "root": "adaptive-mixed-extension-a"
+          },
+          {
+            "clock": "adaptive-mixed-extension-b-clock.json",
+            "controller": "adaptive-mixed-extension-b-controller.json",
+            "count": 12,
+            "label": "extension-b",
+            "native_postflight": "adaptive-mixed-extension-b-native-postflight.json",
+            "power_witness": "host-capacity-ac-mixed-extension-b/witness-summary.json",
+            "root": "adaptive-mixed-extension-b"
+          }
+        ],
+        "metadata": {
+          "path": "adaptive-mixed-extended-pool/metadata.json",
+          "sha256": "71a9803ad89248242988ca6e799abdb0c1a3b6f427e33471e4f501c4721c6fec"
+        },
+        "planned_trials": 32,
+        "reason": "All frozenplanned observations retained; mixedpool is byteexact original8+new24, with three actualexecution components.",
+        "root": "adaptive-mixed-extended-pool",
+        "status": "complete"
+      },
+      "tcp": {
+        "actual": {
+          "path": "adaptive-buffer-ac-full40-tcp/actual.json",
+          "sha256": "6394aff0678f9b1b5dc61072c10ce4e6852d2535b59b2a21a4d9d22921d8e81e"
+        },
+        "cleanup": {
+          "path": "adaptive-buffer-ac-full40-tcp-native-postflight.json",
+          "sha256": "1146112d2013145941d2743f96cd77d2843b84451f5559bd5211723b04b7e53e"
+        },
+        "clock": {
+          "path": "adaptive-buffer-ac-full40-tcp-clock.json",
+          "sha256": "f5771edfc20ff314f76012a74cb3593bd5fe860feee4ca1cc14445c2e4535ddf"
+        },
+        "controller": {
+          "path": "adaptive-buffer-ac-full40-tcp-controller.json",
+          "sha256": "a2c34fea1be26f7335d702a760f2a3f516de9920ff2bddcc48ff343a57923dee"
+        },
+        "metadata": {
+          "path": "adaptive-buffer-ac-full40-tcp/metadata.json",
+          "sha256": "4f5ddab87e6d12ebd4f540cf9240ae036e802fdb64b50fb367fe4acf624b1af0"
+        },
+        "planned_trials": 16,
+        "reason": "All frozenplanned observations retained; mixedpool is byteexact original8+new24, with three actualexecution components.",
+        "root": "adaptive-buffer-ac-full40-tcp",
+        "status": "complete"
+      },
+      "udp": {
+        "actual": {
+          "path": "adaptive-buffer-ac-full40-udp/actual.json",
+          "sha256": "7fe677f6b04a6af6da56f9a74c2d1b64c0c264e4f0b723d620257cc9d8334139"
+        },
+        "cleanup": {
+          "path": "adaptive-buffer-ac-full40-udp-native-postflight.json",
+          "sha256": "4c36e4bd20f0076df06bb2d14e5252df409b8eaa1435e4a28c6d208aa135b37a"
+        },
+        "clock": {
+          "path": "adaptive-buffer-ac-full40-udp-clock.json",
+          "sha256": "43a8db44ac1141b126f92466e2d2bb7e038122846f4186a0827401be501b0893"
+        },
+        "controller": {
+          "path": "adaptive-buffer-ac-full40-udp-controller.json",
+          "sha256": "917d8d4e6374a231e96663b60b7c5f847f4356094be56fcdac431ce0b097774c"
+        },
+        "metadata": {
+          "path": "adaptive-buffer-ac-full40-udp/metadata.json",
+          "sha256": "8e62bcb8f8cff5f83bee421484ed773e0b9c2c0de39e32685ef75364115f7a51"
+        },
+        "planned_trials": 16,
+        "reason": "All frozenplanned observations retained; mixedpool is byteexact original8+new24, with three actualexecution components.",
+        "root": "adaptive-buffer-ac-full40-udp",
+        "status": "complete"
+      }
+    },
+    "superseded_not_executed_v1_spec": {
+      "path": "adaptive-validation-ac64-spec.json",
+      "sha256": "6ada07709b9532e91cc5ed2b3498aa8c3441b2bc912a2d52b5a4266b89c001bf"
+    },
+    "validation_frozen_manifest": {
+      "path": "adaptive-validation-ac64-frozen-v2.json",
+      "sha256": "97b71ae52d316ca833d0ddbb1d020c4457196472d29db4d1771c7fc45b450770"
+    },
+    "validation_spec": {
+      "path": "adaptive-validation-ac64-spec-v2.json",
+      "sha256": "d00deea94aa4364f3516aa591629938c600f5cfa3e2be705008163829b2235b7"
+    }
+  },
+  "incomplete": false,
+  "lifecycle_finalized": true,
+  "limits": [
+    "Kernel/socket counters and application intervals differ; their losses are not added together.",
+    "Opt-in heuristic, privilege failures, shared bulk traffic and cold bursts have explicit limits; correctness is not performance acceptance.",
+    "Only UTF-8 evidence is embedded; source is reconstructed by the verified patch chain, not by shipping a full snapshot."
+  ],
+  "preparation_manifests": "Original pending/conditional preparation wording is retained; the final decision, measured source and native gate evidence identify the later state.",
+  "raw_archive": {
+    "bytes": 16427282,
+    "embedded_files": 895,
+    "excluded_files": 4,
+    "file": "arm64-adaptive-udp-validation.json.gz",
+    "gzip_mtime": 0,
+    "sha256": "8143f06c9720fdbd0b11dcd68b3e28b335b62896cc0c59b64fe7601cda4ca995",
+    "uncompressed_sha256": "494680ea9f8eaef3ff1bd5eb36d740ce778cb53a2fd5b7aea02d8dfc89d11f46",
+    "utf8_checksum_roundtrip": true
+  },
+  "schema_version": 1,
+  "scope": "Actual adaptive opt-in Linux NAPI validation; independent from rejected static567d defaults.",
+  "source_proof": {
+    "file": "arm64-adaptive-udp-source-proof.json",
+    "sha256": "e163f1aab1f4d701ba53234a2b11bde6b7385522597ece880b331b12fff9d7d6"
+  },
+  "source_summary": {
+    "current_production_count": 234,
+    "measured_production_count": 234,
+    "new_src_paths": [
+      "src/linux/udp_adaptive.c",
+      "src/linux/udp_adaptive.h",
+      "src/linux/udp_adaptive_state.c",
+      "src/linux/udp_adaptive_state.h",
+      "src/linux/udp_rx_policy.c",
+      "src/linux/udp_rx_policy.h"
+    ],
+    "original_common_count": 228,
+    "production_matches_measured_source": true,
+    "source_state": "measured_candidate"
+  },
+  "stage_coverage": {
+    "mixed": {
+      "complete": true,
+      "failed_or_interrupted": [],
+      "missing_stage_artifacts": [],
+      "planned": 32,
+      "reason": "All frozenplanned observations retained; mixedpool is byteexact original8+new24, with three actualexecution components.",
+      "recorded": 32,
+      "status": "complete",
+      "unexecuted": []
+    },
+    "tcp": {
+      "complete": true,
+      "failed_or_interrupted": [],
+      "missing_stage_artifacts": [],
+      "planned": 16,
+      "reason": "All frozenplanned observations retained; mixedpool is byteexact original8+new24, with three actualexecution components.",
+      "recorded": 16,
+      "status": "complete",
+      "unexecuted": []
+    },
+    "udp": {
+      "complete": true,
+      "failed_or_interrupted": [],
+      "missing_stage_artifacts": [],
+      "planned": 16,
+      "reason": "All frozenplanned observations retained; mixedpool is byteexact original8+new24, with three actualexecution components.",
+      "recorded": 16,
+      "status": "complete",
+      "unexecuted": []
+    }
+  }
+}
